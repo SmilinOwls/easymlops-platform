@@ -11,7 +11,7 @@ patches:
       metadata: { name: flink-data }
   - target: { kind: FlinkDeployment, name: schema-validation }
     patch: |-
-      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/flink-jobs:CHANGE_TAG" }
+      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:CHANGE_TAG" }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.type }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.storageDir }
       - { op: remove, path: /spec/flinkConfiguration/state.checkpoints.dir }
@@ -24,3 +24,15 @@ patches:
       - { op: replace, path: /spec/jobManager/resource, value: { memory: 1024m, cpu: 0.5 } }
       - { op: replace, path: /spec/taskManager/resource, value: { memory: 1536m, cpu: 1 } }
       - { op: replace, path: /spec/job/upgradeMode, value: stateless }
+  - target: { kind: ServiceAccount, name: flink-job }
+    patch: |-
+      - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "a0a5ed4f-674b-4fbd-9b02-06070f28e8cb" }
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: flink-config
+    behavior: merge
+    literals:
+      - ADLS_ACCOUNT_URL=https://easymlopsstudent8v9tw.dfs.core.windows.net
+      - ADLS_FLUSH_RECORDS=5000
+      - ADLS_FLUSH_SECONDS=30
+      - ADLS_SHARDS=4

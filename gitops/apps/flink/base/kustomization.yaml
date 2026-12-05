@@ -1,3 +1,15 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [flinkdeployment.yaml]
+resources: [rbac.yaml, flinkdeployment.yaml]
+generatorOptions: { disableNameSuffixHash: true }   # FlinkDeployment (CRD) không được kustomize cập nhật tên hash
+configMapGenerator:
+  - name: flink-config
+    literals:
+      - ADLS_ACCOUNT_URL=CHANGE_ME          # https://<storage>.dfs.core.windows.net
+      - ADLS_VALIDATED_CONTAINER=validated-events
+      - ADLS_INVALID_CONTAINER=invalidated-events
+      - ADLS_FLUSH_RECORDS=20000
+      - ADLS_FLUSH_SECONDS=60
+      - ADLS_SHARDS=16
+      - ADLS_STRIP_SCHEMA=true
+      - FLINK_PARALLELISM=4

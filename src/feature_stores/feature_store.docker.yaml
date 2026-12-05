@@ -1,0 +1,22 @@
+# Cấu hình trong container (docker compose). Trên AKS file này được render từ ConfigMap + Secret
+# (Redis dùng TLS + access key, Postgres dùng database feast_registry) ở Giai đoạn 4.
+project: purchase_prediction
+registry:
+  registry_type: sql
+  path: postgresql+psycopg://dwh:dwh@postgres-dwh:5432/dwh
+  cache_ttl_seconds: 5
+  sqlalchemy_config_kwargs:
+    pool_pre_ping: true
+provider: local
+online_store:
+  type: redis
+  connection_string: "online-store-redis:6379"
+offline_store:
+  type: postgres
+  host: postgres-dwh
+  port: 5432
+  database: dwh
+  db_schema: dwh
+  user: dwh
+  password: dwh
+entity_key_serialization_version: 2

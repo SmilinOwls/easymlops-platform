@@ -17,13 +17,13 @@ patches:
       - { op: replace, path: /spec/config/offset.storage.replication.factor, value: 1 }
       - { op: replace, path: /spec/config/config.storage.replication.factor, value: 1 }
       - { op: replace, path: /spec/config/status.storage.replication.factor, value: 1 }
-      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/kafka-connect:3.9.0-dbz2.7.3" }
-      - { op: replace, path: /spec/template/connectServiceAccount/metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_CLIENT_ID" }
+      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/kafka-connect:3.9.0-dbz2.7.3" }
+      - { op: replace, path: /spec/template/connectServiceAccount/metadata/annotations/azure.workload.identity~1client-id, value: "bf762441-b0da-41cd-beb3-8123a2e8b749" }
   - target: { kind: SecretProviderClass, name: cdc-source }
     patch: |-
-      - { op: replace, path: /spec/parameters/clientID, value: "CHANGE_ME_CLIENT_ID" }
-      - { op: replace, path: /spec/parameters/keyvaultName, value: "CHANGE_ME_KV" }
-      - { op: replace, path: /spec/parameters/tenantId, value: "CHANGE_ME_TENANT" }
+      - { op: replace, path: /spec/parameters/clientID, value: "bf762441-b0da-41cd-beb3-8123a2e8b749" }
+      - { op: replace, path: /spec/parameters/keyvaultName, value: "kv-easymlopsstudent8v9tw" }
+      - { op: replace, path: /spec/parameters/tenantId, value: "40127cd4-45f3-49a3-b05d-315a43a9f033" }
   - target: { kind: KafkaConnector, name: cdc-postgresql }
     patch: |-
-      - { op: replace, path: /spec/config/database.hostname, value: "CHANGE_ME_CDC_HOST" }
+      - { op: replace, path: /spec/config/database.hostname, value: "psql-easymlops-student.postgres.database.azure.com" }

@@ -1,0 +1,16 @@
+# Flink native Kubernetes cần tạo/xoá pod TaskManager. SA riêng thay cho SA `flink` do chart operator tạo,
+# để gắn được Workload Identity mà không tranh quyền sở hữu với Helm.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: flink-job
+  namespace: flink
+  annotations:
+    azure.workload.identity/client-id: CHANGE_ME
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: flink-job-edit, namespace: flink }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit }
+subjects:
+  - { kind: ServiceAccount, name: flink-job, namespace: flink }

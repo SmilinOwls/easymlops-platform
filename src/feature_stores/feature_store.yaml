@@ -1,0 +1,24 @@
+# Configure our feature store
+# https://docs.feast.dev/reference/feature-repository/feature-store-yaml
+project: purchase_prediction
+# SQL registry: nhiều pod (api, ingest, materialize) cùng đọc/ghi được.
+# File registry cục bộ (data/registry.db) không dùng chung được giữa các pod.
+registry:
+  registry_type: sql
+  path: postgresql+psycopg://dwh:dwh@localhost:5433/dwh
+  cache_ttl_seconds: 5
+  sqlalchemy_config_kwargs:
+    pool_pre_ping: true
+provider: local
+online_store:
+  type: redis
+  connection_string: "localhost:6379"
+offline_store:
+  type: postgres
+  host: localhost
+  port: 5433
+  database: dwh
+  db_schema: dwh
+  user: dwh
+  password: dwh
+entity_key_serialization_version: 2

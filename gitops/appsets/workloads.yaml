@@ -24,7 +24,7 @@ spec:
     spec:
       project: default
       source:
-        repoURL: https://github.com/CHANGE_ME/easymlops-platform.git
+        repoURL: https://github.com/SmilinOwls/easymlops-platform.git
         targetRevision: main
         path: '{{ .path | replace "ENV" .metadata.labels.env }}'
       destination:

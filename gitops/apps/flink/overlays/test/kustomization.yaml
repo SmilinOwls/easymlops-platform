@@ -6,3 +6,12 @@ patches:
     patch: |-
       - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/flink-jobs:CHANGE_TAG" }
       - { op: replace, path: /spec/taskManager/resource, value: { memory: 2048m, cpu: 1 } }
+  - target: { kind: ServiceAccount, name: flink-job }
+    patch: |-
+      - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_FLINK_CLIENT_ID" }
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: flink-config
+    behavior: merge
+    literals:
+      - ADLS_ACCOUNT_URL=https://CHANGE_ME_STORAGE.dfs.core.windows.net

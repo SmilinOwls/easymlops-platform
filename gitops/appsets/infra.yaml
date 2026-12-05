@@ -34,7 +34,7 @@ spec:
             valueFiles:
               - '$values/gitops/values/{{.app}}/base.yaml'
               - '$values/gitops/values/{{.app}}/{{.metadata.labels.env}}.yaml'
-        - repoURL: https://github.com/CHANGE_ME/easymlops-platform.git
+        - repoURL: https://github.com/SmilinOwls/easymlops-platform.git
           targetRevision: main
           ref: values
       destination:

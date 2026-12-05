@@ -14,7 +14,7 @@ metadata:
 spec:
   image: CHANGE_ME/easymlops/flink-jobs:CHANGE_TAG
   flinkVersion: v1_17
-  serviceAccount: flink
+  serviceAccount: flink-job   # SA riêng gắn Workload Identity (ghi ADLS)
   flinkConfiguration:
     taskmanager.numberOfTaskSlots: "2"
     execution.checkpointing.interval: 60s
@@ -31,11 +31,15 @@ spec:
   taskManager:
     resource: { memory: 4096m, cpu: 2 }
   podTemplate:
+    metadata:
+      labels: { azure.workload.identity/use: "true" }
     spec:
       nodeSelector: { pool: data }
       tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
       containers:
         - name: flink-main-container
+          envFrom:
+            - configMapRef: { name: flink-config }   # ADLS_ACCOUNT_URL,... (overlay điền giá trị)
           env:
             - { name: KAFKA_BOOTSTRAP_SERVERS, value: "tracking-kafka-bootstrap.kafka.svc:9092" }
             - { name: KAFKA_INPUT_TOPICS, value: "tracking.raw_user_behavior,tracking_postgres_cdc.public.events" }
