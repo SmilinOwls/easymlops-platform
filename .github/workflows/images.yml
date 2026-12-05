@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - run: docker build -f ${{ matrix.dockerfile }} -t local/${{ matrix.image }}:${{ github.sha }} ${{ matrix.context }}
-      - uses: aquasecurity/trivy-action@0.28.0
+      - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: local/${{ matrix.image }}:${{ github.sha }}
           severity: HIGH,CRITICAL
@@ -25,17 +25,35 @@ jobs:
       - if: github.ref == 'refs/heads/main'
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - if: github.ref == 'refs/heads/main'
         run: |
-          az acr login --name ${{ vars.ACR_NAME_TEST }}
-          T=${{ vars.ACR_NAME_TEST }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }}
+          az acr login --name ${{ secrets.ACR_NAME_STUDENT }}
+          T=${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }}
           docker tag local/${{ matrix.image }}:${{ github.sha }} $T && docker push $T
 
+  promote-test:
+    if: github.ref == 'refs/heads/test'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: test
+    strategy:
+      matrix: { image: [kafka-connect, flink-jobs] }
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: |
+          az acr import --name ${{ secrets.ACR_NAME_TEST }} \
+            --source ${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
+            --image easymlops/${{ matrix.image }}:${{ github.sha }}
+
   promote-prod:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/prod'
     needs: build
     runs-on: ubuntu-latest
     environment: production
@@ -44,10 +62,10 @@ jobs:
     steps:
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - run: |
-          az acr import --name ${{ vars.ACR_NAME_PROD }} \
-            --source ${{ vars.ACR_NAME_TEST }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
+          az acr import --name ${{ secrets.ACR_NAME_PROD }} \
+            --source ${{ secrets.ACR_NAME_TEST }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
             --image easymlops/${{ matrix.image }}:${{ github.sha }}
