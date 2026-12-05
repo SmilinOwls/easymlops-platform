@@ -3,7 +3,7 @@ import os
 import sys
 import types
 
-ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "app", "src", "orchestration")
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "src", "orchestration")
 for p in (ROOT, os.path.join(ROOT, "dags")):
     if p not in sys.path:
         sys.path.insert(0, p)

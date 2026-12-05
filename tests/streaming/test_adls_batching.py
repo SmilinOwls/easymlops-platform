@@ -3,7 +3,7 @@ import os
 import sys
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "app", "src", "streaming", "connectors", "sinks"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src", "streaming", "connectors", "sinks"))
 import adls_batching as ab  # noqa: E402
 
 TS = 1_767_225_600_123_456  # 2026-01-01T00:00:00.123456Z
