@@ -18,7 +18,7 @@ locals {
     ray           = { namespace = "ray", service_account = "ray", storage = true }
     mlflow        = { namespace = "mlflow", service_account = "mlflow", storage = true }
     kafka-connect = { namespace = "kafka", service_account = "tracking-connect-connect", storage = true }
-    flink         = { namespace = "flink", service_account = "flink", storage = true }
+    flink         = { namespace = "flink", service_account = "flink-job", storage = true }
     feast         = { namespace = "feast", service_account = "feast", storage = false }
     serving       = { namespace = "serving", service_account = "serving", storage = false }
   }
