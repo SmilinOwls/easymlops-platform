@@ -1,8 +1,8 @@
-variable "name"            { type = string }
-variable "location"        { type = string }
-variable "rg_name"         { type = string }
-variable "subnet_id"       { type = string }
-variable "acr_id"          { type = string }
+variable "name" { type = string }
+variable "location" { type = string }
+variable "rg_name" { type = string }
+variable "subnet_id" { type = string }
+variable "acr_id" { type = string }
 variable "admin_group_ids" { type = list(string) }
 variable "kubernetes_version" {
   type    = string
@@ -24,27 +24,27 @@ variable "pools" {
   }))
 }
 variable "sku_tier" {
-  type = string
+  type    = string
   default = "Standard"
 }
-variable "private_cluster" { 
-  type = bool
-  default = true 
+variable "private_cluster" {
+  type    = bool
+  default = true
 }
 variable "api_authorized_ips" {
   type    = list(string)
   default = []
 }
 variable "enable_aad_rbac" {
-  type = bool
+  type    = bool
   default = true
 }
 variable "azure_policy" {
-  type = bool
+  type    = bool
   default = true
 }
 variable "system_critical_only" {
-  type = bool
+  type    = bool
   default = true
 }
 variable "system_labels" {
@@ -52,11 +52,11 @@ variable "system_labels" {
   default = {}
 }
 variable "upgrade_channel" {
-  type = string
+  type    = string
   default = "patch"
 }
 variable "node_os_upgrade_channel" {
-  type = string
+  type    = string
   default = "NodeImage"
 }
 variable "tags" { type = map(string) }

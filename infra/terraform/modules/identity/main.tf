@@ -7,12 +7,12 @@ resource "azurerm_user_assigned_identity" "this" {
 }
 
 resource "azurerm_federated_identity_credential" "this" {
-  for_each            = var.workloads
-  name                = "fic-${each.key}"
-  user_assigned_identity_id           = azurerm_user_assigned_identity.this[each.key].id
-  issuer              = var.oidc_issuer_url
-  subject             = "system:serviceaccount:${each.value.namespace}:${each.value.service_account}"
-  audience            = ["api://AzureADTokenExchange"]
+  for_each                  = var.workloads
+  name                      = "fic-${each.key}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.this[each.key].id
+  issuer                    = var.oidc_issuer_url
+  subject                   = "system:serviceaccount:${each.value.namespace}:${each.value.service_account}"
+  audience                  = ["api://AzureADTokenExchange"]
 }
 
 resource "azurerm_role_assignment" "kv" {
