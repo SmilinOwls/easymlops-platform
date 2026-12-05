@@ -11,7 +11,7 @@ jobs:
       # matrix: { env: [test, prod, student] }
       matrix: { env: [student] }
     runs-on: ubuntu-latest
-    environment: ${{ matrix.env }}-plan
+    environment: ${{ matrix.env }}
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@v4
