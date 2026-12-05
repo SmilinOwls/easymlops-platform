@@ -10,9 +10,9 @@ resource "azurerm_private_dns_zone" "pg" {
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "pg" {
-  name                  = "link-pg"
-  private_dns_zone_id   = azurerm_private_dns_zone.pg.id
-  virtual_network_id    = var.vnet_id
+  name                = "link-pg"
+  private_dns_zone_id = azurerm_private_dns_zone.pg.id
+  virtual_network_id  = var.vnet_id
 }
 
 resource "azurerm_postgresql_flexible_server" "this" {
