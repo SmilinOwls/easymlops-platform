@@ -1,5 +1,6 @@
 name: images
 on:
+  workflow_dispatch:
   push: { branches: [main], paths: ["images/**", "src/streaming/**"] }
   pull_request: { paths: ["images/**", "src/streaming/**"] }
 permissions: { id-token: write, contents: read }

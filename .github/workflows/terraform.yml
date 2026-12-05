@@ -1,5 +1,6 @@
 name: terraform
 on:
+  workflow_dispatch:
   pull_request: { paths: ["infra/**"] }
   push: { branches: [main], paths: ["infra/**"] }
 permissions: { id-token: write, contents: read, pull-requests: write }
