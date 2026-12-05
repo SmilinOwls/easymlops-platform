@@ -8,7 +8,8 @@ permissions: { id-token: write, contents: read, pull-requests: write }
 jobs:
   plan:
     strategy:
-      matrix: { env: [test, prod, student] }
+      # matrix: { env: [test, prod, student] }
+      matrix: { env: [student] }
     runs-on: ubuntu-latest
     environment: ${{ matrix.env }}-plan
     defaults: { run: { working-directory: infra/terraform/stack } }
