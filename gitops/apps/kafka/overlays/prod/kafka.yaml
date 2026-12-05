@@ -1,0 +1,100 @@
+# Sizing (giả định 10k event/s, ~1.5KB/event gồm cả schema nhúng):
+#   ingest ≈ 15 MB/s, RF=3 => ghi đĩa ≈ 45 MB/s toàn cụm, ≈ 15 MB/s mỗi broker (rất thoải mái cho Premium SSD)
+#   retention 24h ≈ 1.3 TB logic ×3 replica ≈ 3.9 TB / 3 broker ≈ 1.3 TB mỗi broker => PVC 1.5Ti/broker
+#   Nếu bỏ schema nhúng khỏi từng message (payload ≈ 300B) dung lượng giảm ~5 lần.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: tracking
+  namespace: kafka
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: 3.9.0
+    metadataVersion: 3.9-IV0
+    listeners:
+      # TODO(phase 0): code Flink/Spark/producer chưa có cấu hình bảo mật. Khi thêm mTLS/SASL
+      # thì chuyển client sang 9093 và xoá listener plain.
+      - { name: plain, port: 9092, type: internal, tls: false }
+      - { name: tls, port: 9093, type: internal, tls: true, authentication: { type: tls } }
+    config:
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      auto.create.topics.enable: false
+      num.partitions: 12
+      num.io.threads: 8
+      num.network.threads: 6
+      log.segment.bytes: 1073741824
+    rack: { topologyKey: topology.kubernetes.io/zone }
+  entityOperator:
+    topicOperator: {}
+    userOperator: {}
+  kafkaExporter:
+    topicRegex: ".*"
+    groupRegex: ".*"
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: controller
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  replicas: 3
+  roles: [controller]
+  storage:
+    type: jbod
+    volumes:
+      - { id: 0, type: persistent-claim, size: 20Gi, class: managed-csi-premium, deleteClaim: false }
+  resources:
+    requests: { cpu: 500m, memory: 2Gi }
+    limits: { memory: 2Gi }
+  template:
+    pod:
+      tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [{ key: pool, operator: In, values: [data] }]
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector: { matchLabels: { strimzi.io/pool-name: controller } }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: broker
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  replicas: 3
+  roles: [broker]
+  storage:
+    type: jbod
+    volumes:
+      - { id: 0, type: persistent-claim, size: 1536Gi, class: managed-csi-premium, deleteClaim: false }
+  resources:
+    requests: { cpu: "2", memory: 12Gi }
+    limits: { memory: 12Gi }
+  jvmOptions: { "-Xms": 4g, "-Xmx": 4g }   # phần RAM còn lại dành cho page cache
+  template:
+    pod:
+      tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [{ key: pool, operator: In, values: [data] }]
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector: { matchLabels: { strimzi.io/pool-name: broker } }

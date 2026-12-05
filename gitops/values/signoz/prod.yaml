@@ -1,0 +1,2 @@
+clickhouse:
+  persistence: { size: 500Gi }

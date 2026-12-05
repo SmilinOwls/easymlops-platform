@@ -1,0 +1,52 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: tracking
+  namespace: kafka
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    version: 3.9.0
+    metadataVersion: 3.9-IV0
+    listeners:
+      - { name: plain, port: 9092, type: internal, tls: false }
+      - { name: tls, port: 9093, type: internal, tls: true, authentication: { type: tls } }
+    config:
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      auto.create.topics.enable: false
+      num.partitions: 3
+  entityOperator:
+    topicOperator: { resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 256Mi } } }
+    userOperator:  { resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 256Mi } } }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: dual
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  replicas: 1
+  roles: [controller, broker]
+  storage:
+    type: jbod
+    volumes:
+      - { id: 0, type: persistent-claim, size: 20Gi, class: managed-csi, deleteClaim: true }
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 1280Mi }
+  jvmOptions: { "-Xms": 384m, "-Xmx": 512m }
+  template:
+    pod:
+      tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [{ key: pool, operator: In, values: [data] }]

@@ -1,0 +1,11 @@
+# ingress-nginx đã hết vòng đời (3/2026) -> dùng Traefik
+nodeSelector: { pool: apps }
+service:
+  type: LoadBalancer
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /ping
+ports:
+  web: { redirections: { entryPoint: { to: websecure, scheme: https } } }
+ingressClass: { enabled: true, isDefaultClass: true }
+providers:
+  kubernetesIngress: { enabled: true }

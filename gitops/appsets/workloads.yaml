@@ -1,0 +1,38 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: workloads
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchLabels:
+                  platform/managed: "true"
+          - list:
+              elements:
+                - { app: platform-baseline, path: gitops/apps/platform-baseline, namespace: kube-system }
+                - { app: kafka, path: gitops/apps/kafka/overlays/ENV, namespace: kafka }
+                - { app: flink, path: gitops/apps/flink/overlays/ENV, namespace: flink }
+  template:
+    metadata:
+      name: '{{.app}}-{{.metadata.labels.env}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/CHANGE_ME/easymlops-platform.git
+        targetRevision: main
+        path: '{{ .path | replace "ENV" .metadata.labels.env }}'
+      destination:
+        server: '{{.server}}'
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [ServerSideApply=true]
+        retry:
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 10m }

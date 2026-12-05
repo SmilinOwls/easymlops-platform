@@ -1,0 +1,5 @@
+global:
+  storageClass: managed-csi-premium
+clickhouse:
+  # ClickHouse 'default' user không được mở ra ngoài namespace (xem NetworkPolicy ở platform-baseline)
+  persistence: { enabled: true }

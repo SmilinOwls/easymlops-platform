@@ -1,0 +1,8 @@
+watchNamespaces: [flink]
+nodeSelector: { pool: apps }
+defaultConfiguration:
+  create: true
+  append: true
+  flink-conf.yaml: |+
+    kubernetes.operator.metrics.reporter.prom.enabled: true
+    kubernetes.operator.metrics.reporter.prom.port: 9999

@@ -1,0 +1,48 @@
+# Retention 24h vì dữ liệu đã được sink xuống ADLS. Tăng nếu cần replay dài hơn (và tăng PVC tương ứng).
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: tracking.raw-user-behavior
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  topicName: tracking.raw_user_behavior
+  partitions: 12
+  replicas: 3
+  config: { retention.ms: "86400000", min.insync.replicas: "2", compression.type: producer }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: tracking-postgres-cdc.public.events
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  topicName: tracking_postgres_cdc.public.events
+  partitions: 6
+  replicas: 3
+  config: { retention.ms: "86400000", min.insync.replicas: "2", compression.type: producer }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: tracking.user-behavior.validated
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  topicName: tracking.user_behavior.validated
+  partitions: 12
+  replicas: 3
+  config: { retention.ms: "86400000", min.insync.replicas: "2", compression.type: producer }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: tracking.user-behavior.invalid
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking }
+spec:
+  topicName: tracking.user_behavior.invalid
+  partitions: 6
+  replicas: 3
+  config: { retention.ms: "259200000", min.insync.replicas: "2", compression.type: producer }

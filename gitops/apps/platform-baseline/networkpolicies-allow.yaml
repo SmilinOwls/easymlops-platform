@@ -1,0 +1,54 @@
+# Mở tường minh giữa các namespace. Thêm rule khi thêm workload (Airflow->Kafka...).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-kafka-clients, namespace: kafka }
+spec:
+  podSelector: { matchLabels: { strimzi.io/cluster: tracking } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: feast } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: strimzi-system } }
+      ports:
+        - { port: 9092, protocol: TCP }
+        - { port: 9093, protocol: TCP }
+---
+# OTLP vào SigNoz collector từ serving/airflow/ray/flink
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-otlp, namespace: observability }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/component: otel-collector } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - { key: kubernetes.io/metadata.name, operator: In, values: [serving, airflow, ray, flink, feast, mlflow] }
+      ports:
+        - { port: 4317, protocol: TCP }
+        - { port: 4318, protocol: TCP }
+---
+# ClickHouse (user default không mật khẩu) chỉ nhận từ chính namespace observability: đã có allow-same-namespace.
+# Traefik được vào các UI qua Ingress
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ingress-controller, namespace: observability }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/component: frontend } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
+---
+# Flink Operator (ns flink-operator) gọi REST của JobManager
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-flink-operator, namespace: flink }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink-operator } }

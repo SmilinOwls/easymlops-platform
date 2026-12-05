@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: flink-data, namespace: flink }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: azurefile-csi-premium
+  resources: { requests: { storage: 100Gi } }
+---
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: schema-validation
+  namespace: flink
+spec:
+  image: CHANGE_ME/easymlops/flink-jobs:CHANGE_TAG
+  flinkVersion: v1_17
+  serviceAccount: flink
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "2"
+    execution.checkpointing.interval: 60s
+    execution.checkpointing.mode: AT_LEAST_ONCE   # đúng với sink Kafka hiện tại (chưa transactional)
+    state.checkpoints.dir: file:///flink-data/checkpoints
+    state.savepoints.dir: file:///flink-data/savepoints
+    high-availability.type: kubernetes
+    high-availability.storageDir: file:///flink-data/ha
+    restart-strategy.type: exponential-delay
+    # Job stateless (map/filter), checkpoint chỉ giữ offset Kafka => dùng Azure Files RWX.
+    # TODO: chuyển sang abfss:// khi nâng Flink (plugin azure-fs-hadoop 1.17 chưa hỗ trợ Workload Identity).
+  jobManager:
+    resource: { memory: 2048m, cpu: 1 }
+  taskManager:
+    resource: { memory: 4096m, cpu: 2 }
+  podTemplate:
+    spec:
+      nodeSelector: { pool: data }
+      tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
+      containers:
+        - name: flink-main-container
+          env:
+            - { name: KAFKA_BOOTSTRAP_SERVERS, value: "tracking-kafka-bootstrap.kafka.svc:9092" }
+            - { name: KAFKA_INPUT_TOPICS, value: "tracking.raw_user_behavior,tracking_postgres_cdc.public.events" }
+            - { name: KAFKA_GROUP_ID, value: "flink-group" }
+            - { name: KAFKA_VALID_TOPIC, value: "tracking.user_behavior.validated" }
+            - { name: KAFKA_INVALID_TOPIC, value: "tracking.user_behavior.invalid" }
+          volumeMounts:
+            - { name: flink-data, mountPath: /flink-data }
+      volumes:
+        - name: flink-data
+          persistentVolumeClaim: { claimName: flink-data }
+  job:
+    # Code gọi env.set_parallelism(4) nên cần 4 slot = 2 TM x 2 slot
+    jarURI: local:///opt/flink/opt/flink-python-1.17.1.jar
+    entryClass: org.apache.flink.client.python.PythonDriver
+    args: ["-pyclientexec", "python3", "-pym", "src.streaming.main", "-pyfs", "/opt/flink/usrlib", "schema_validation"]
+    parallelism: 4
+    upgradeMode: last-state
+    state: running

@@ -1,0 +1,24 @@
+# helm install argocd argo/argo-cd -n argocd --create-namespace -f argocd-values.yaml
+# (cluster private => chạy qua `az aks command invoke` hoặc runner trong vnet)
+global:
+  domain: argocd.example.internal   # TODO
+configs:
+  params:
+    server.insecure: true            # TLS terminate ở ingress
+  cm:
+    # Đăng nhập bằng Entra ID: điền sau khi tạo app registration (OIDC)
+    # oidc.config: |
+    #   name: Entra ID
+    #   issuer: https://login.microsoftonline.com/<tenant>/v2.0
+    #   clientID: <id>
+    #   clientSecret: $oidc.entra.clientSecret
+  rbac:
+    policy.default: role:readonly
+controller:
+  replicas: 1
+repoServer:
+  replicas: 2
+applicationSet:
+  replicas: 2
+redis-ha:
+  enabled: false

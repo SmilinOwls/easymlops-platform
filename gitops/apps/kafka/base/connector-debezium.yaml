@@ -1,0 +1,29 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaConnector
+metadata:
+  name: cdc-postgresql
+  namespace: kafka
+  labels: { strimzi.io/cluster: tracking-connect }
+spec:
+  class: io.debezium.connector.postgresql.PostgresConnector
+  tasksMax: 1
+  config:
+    database.hostname: CHANGE_ME_CDC_HOST     # DB nguồn (backend DB), không nằm trong repo này
+    database.port: 5432
+    database.user: cdc
+    database.password: ${directory:/mnt/secrets:cdc-db-password}
+    database.dbname: cdc
+    plugin.name: pgoutput
+    slot.name: debezium_cdc
+    publication.name: dbz_publication
+    topic.prefix: tracking_postgres_cdc       # Debezium 2.x thay database.server.name
+    table.include.list: public.events
+    # Flink schema_validation cần envelope {schema, payload} => giữ schemas.enable=true
+    key.converter: org.apache.kafka.connect.json.JsonConverter
+    value.converter: org.apache.kafka.connect.json.JsonConverter
+    key.converter.schemas.enable: true
+    value.converter.schemas.enable: true
+    transforms: unwrap
+    transforms.unwrap.type: io.debezium.transforms.ExtractNewRecordState
+    transforms.unwrap.delete.tombstone.handling.mode: drop
+    transforms.unwrap.drop.tombstones: true

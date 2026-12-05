@@ -1,0 +1,50 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaConnect
+metadata:
+  name: tracking-connect          # => ServiceAccount: tracking-connect-connect (khớp Terraform)
+  namespace: kafka
+  annotations:
+    strimzi.io/use-connector-resources: "true"
+spec:
+  version: 3.9.0
+  replicas: 2
+  image: CHANGE_ME/easymlops/kafka-connect:3.9.0-dbz2.7.3
+  bootstrapServers: tracking-kafka-bootstrap:9092
+  groupId: tracking-connect
+  config:
+    offset.storage.topic: connect-offsets
+    config.storage.topic: connect-configs
+    status.storage.topic: connect-status
+    offset.storage.replication.factor: 3
+    config.storage.replication.factor: 3
+    status.storage.replication.factor: 3
+    config.providers: directory
+    config.providers.directory.class: org.apache.kafka.common.config.provider.DirectoryConfigProvider
+  resources:
+    requests: { cpu: "1", memory: 2Gi }
+    limits: { memory: 2Gi }
+  jvmOptions: { "-Xms": 1g, "-Xmx": 1g }
+  template:
+    connectServiceAccount:
+      metadata:
+        annotations:
+          azure.workload.identity/client-id: CHANGE_ME
+    pod:
+      metadata:
+        labels: { azure.workload.identity/use: "true" }
+      tolerations:
+        - { key: workload, operator: Equal, value: data, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [{ key: pool, operator: In, values: [data] }]
+      volumes:
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: { secretProviderClass: cdc-source }
+    connectContainer:
+      volumeMounts:
+        - { name: secrets, mountPath: /mnt/secrets, readOnly: true }

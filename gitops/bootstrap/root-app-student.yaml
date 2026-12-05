@@ -1,0 +1,14 @@
+# Profile student: bỏ SigNoz (ClickHouse + ZooKeeper cần >= 4GB RAM), và KubeRay chưa cần.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: { name: root, namespace: argocd }
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/SmilinOwls/easymlops-platform.git   # TODO
+    targetRevision: main
+    path: gitops/appsets
+    directory: { exclude: "observability.yaml" }
+  destination: { server: https://kubernetes.default.svc, namespace: argocd }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

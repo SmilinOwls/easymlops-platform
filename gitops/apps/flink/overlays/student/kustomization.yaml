@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+patches:
+  # Không dùng Azure Files premium (PVC tối thiểu 100Gi): job stateless, không HA
+  - target: { kind: PersistentVolumeClaim, name: flink-data }
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: { name: flink-data }
+  - target: { kind: FlinkDeployment, name: schema-validation }
+    patch: |-
+      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/flink-jobs:CHANGE_TAG" }
+      - { op: remove, path: /spec/flinkConfiguration/high-availability.type }
+      - { op: remove, path: /spec/flinkConfiguration/high-availability.storageDir }
+      - { op: remove, path: /spec/flinkConfiguration/state.checkpoints.dir }
+      - { op: remove, path: /spec/flinkConfiguration/state.savepoints.dir }
+      - { op: remove, path: /spec/flinkConfiguration/execution.checkpointing.interval }
+      - { op: remove, path: /spec/flinkConfiguration/execution.checkpointing.mode }
+      - { op: replace, path: /spec/flinkConfiguration/taskmanager.numberOfTaskSlots, value: "4" }
+      - { op: remove, path: /spec/podTemplate/spec/volumes }
+      - { op: remove, path: /spec/podTemplate/spec/containers/0/volumeMounts }
+      - { op: replace, path: /spec/jobManager/resource, value: { memory: 1024m, cpu: 0.5 } }
+      - { op: replace, path: /spec/taskManager/resource, value: { memory: 1536m, cpu: 1 } }
+      - { op: replace, path: /spec/job/upgradeMode, value: stateless }

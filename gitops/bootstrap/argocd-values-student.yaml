@@ -1,0 +1,9 @@
+global: { domain: localhost }
+configs: { params: { server.insecure: true } }
+controller: { replicas: 1, resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 512Mi } } }
+repoServer:  { replicas: 1, resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 256Mi } } }
+applicationSet: { replicas: 1, resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } } }
+server: { replicas: 1 }
+dex: { enabled: false }
+notifications: { enabled: false }
+redis-ha: { enabled: false }
