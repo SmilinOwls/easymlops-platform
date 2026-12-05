@@ -78,7 +78,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: plan
     runs-on: ubuntu-latest
-    environment: main
+    environment: student
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@v4
