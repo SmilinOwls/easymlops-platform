@@ -64,16 +64,16 @@ module "keyvault" {
 }
 
 module "storage" {
-  source       = "../modules/storage"
-  name         = local.compact
-  location     = var.location
-  rg_name      = azurerm_resource_group.this.name
-  replication  = var.storage_replication
-  pe_subnet_id = module.network.pe_subnet_id
-  dns_zone_ids = module.network.private_dns_zone_ids
+  source           = "../modules/storage"
+  name             = local.compact
+  location         = var.location
+  rg_name          = azurerm_resource_group.this.name
+  replication      = var.storage_replication
+  pe_subnet_id     = module.network.pe_subnet_id
+  dns_zone_ids     = module.network.private_dns_zone_ids
   private_endpoint = var.private_networking
   restrict_network = var.private_networking
-  tags         = local.tags
+  tags             = local.tags
 }
 
 module "postgres" {
@@ -109,26 +109,26 @@ module "redis" {
 }
 
 module "aks" {
-  source          = "../modules/aks"
-  name            = local.name
-  location        = var.location
-  rg_name         = azurerm_resource_group.this.name
-  subnet_id       = module.network.aks_subnet_id
-  acr_id          = module.acr.id
-  admin_group_ids = var.admin_group_ids
-  kubernetes_version = var.kubernetes_version
-  system_pool     = var.system_pool
-  sku_tier        = var.aks_sku_tier
-  private_cluster = var.private_cluster
-  api_authorized_ips   = var.api_authorized_ips
-  enable_aad_rbac      = var.enable_aad_rbac
-  azure_policy         = var.azure_policy
-  system_critical_only = var.system_critical_only
-  system_labels        = var.system_labels
-  upgrade_channel      = var.upgrade_channel
+  source                  = "../modules/aks"
+  name                    = local.name
+  location                = var.location
+  rg_name                 = azurerm_resource_group.this.name
+  subnet_id               = module.network.aks_subnet_id
+  acr_id                  = module.acr.id
+  admin_group_ids         = var.admin_group_ids
+  kubernetes_version      = var.kubernetes_version
+  system_pool             = var.system_pool
+  sku_tier                = var.aks_sku_tier
+  private_cluster         = var.private_cluster
+  api_authorized_ips      = var.api_authorized_ips
+  enable_aad_rbac         = var.enable_aad_rbac
+  azure_policy            = var.azure_policy
+  system_critical_only    = var.system_critical_only
+  system_labels           = var.system_labels
+  upgrade_channel         = var.upgrade_channel
   node_os_upgrade_channel = var.node_os_upgrade_channel
-  pools           = var.pools
-  tags            = local.tags
+  pools                   = var.pools
+  tags                    = local.tags
 }
 
 module "identity" {
