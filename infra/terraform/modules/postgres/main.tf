@@ -11,8 +11,7 @@ resource "azurerm_private_dns_zone" "pg" {
 
 resource "azurerm_private_dns_zone_virtual_network_link" "pg" {
   name                  = "link-pg"
-  resource_group_name   = var.rg_name
-  private_dns_zone_name = azurerm_private_dns_zone.pg.name
+  private_dns_zone_id   = azurerm_private_dns_zone.pg.id
   virtual_network_id    = var.vnet_id
 }
 

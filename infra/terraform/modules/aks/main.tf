@@ -60,6 +60,10 @@ resource "azurerm_kubernetes_cluster" "this" {
     secret_rotation_enabled = true
   }
 
+  node_provisioning_profile {
+    mode = "Manual"
+  }
+
   tags = var.tags
 }
 
