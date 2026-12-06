@@ -1,19 +1,32 @@
 name: gitops-validate
 on:
   workflow_dispatch:
+    inputs:
+      env:
+        description: Environment
+        type: choice
+        default: student
+        options: [student, prod, test]
   pull_request: { paths: ["gitops/**"] }
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Cài kustomize + kubeconform
         run: |
           curl -sL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash && sudo mv kustomize /usr/local/bin/
           curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | sudo tar xz -C /usr/local/bin kubeconform
       - name: Build + validate mọi overlay
+        env:
+          TARGET_ENV: ${{ inputs.env }}
         run: |
-          for d in gitops/apps/platform-baseline gitops/apps/kafka/overlays/* gitops/apps/flink/overlays/*; do
+          if [ -n "$TARGET_ENV" ]; then
+            set -- gitops/apps/platform-baseline "gitops/apps/kafka/overlays/$TARGET_ENV" "gitops/apps/flink/overlays/$TARGET_ENV"
+          else
+            set -- gitops/apps/platform-baseline gitops/apps/kafka/overlays/* gitops/apps/flink/overlays/*
+          fi
+          for d in "$@"; do
             echo "== $d"; kustomize build "$d" | kubeconform -strict -ignore-missing-schemas -summary -
           done
       - name: Chặn placeholder còn sót ở student

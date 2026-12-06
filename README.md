@@ -68,7 +68,7 @@ Dùng `envs/student.tfvars`, `gitops/apps/*/overlays/student`, `bootstrap/root-a
 | ACR | Basic |
 | PostgreSQL | `B_Standard_B1ms`, 32GB, không HA, vẫn trong subnet delegated |
 | Redis | Không dùng Azure Managed Redis; sẽ chạy Redis nhỏ trong cluster ở giai đoạn Feast |
-| Kafka | 1 node KRaft dual-role, RF=1, PVC 20Gi `managed-csi`, bỏ kafkaExporter |
+| Kafka | 1 node KRaft dual-role, RF=1, PVC 20Gi `managed-csi`, bỏ kafkaExporter. Không deploy Kafka Connect / Debezium (CDC là nguồn demo; Flink đọc `tracking.raw_user_behavior`) |
 | Flink | 1 TaskManager 4 slot, stateless, không PVC/HA/checkpoint |
 | SigNoz | **Bỏ** (ClickHouse + ZooKeeper quá nặng cho 8GB). Dùng `kubectl logs` / UI Argo CD; bật lại khi có node lớn hơn |
 
@@ -98,14 +98,14 @@ helm install argocd argo/argo-cd -n argocd --create-namespace -f ../../../gitops
 # sửa env: student trong cluster-secret.yaml và repoURL trong root-app-student.yaml rồi:
 kubectl apply -f ../../../gitops/bootstrap/cluster-secret.yaml -f ../../../gitops/bootstrap/root-app-student.yaml
 ```
-Vì không có CI trong profile này, build/đẩy image thủ công: `az acr build -r <acr> -t easymlops/kafka-connect:3.9.0-dbz2.7.3 images/kafka-connect`, và tương tự cho `flink-jobs` (context là gốc repo ứng dụng).
+Vì không có CI trong profile này, build/đẩy image thủ công cho `flink-jobs` (context là gốc repo ứng dụng). Overlay student không dùng image `kafka-connect`.
 
 ## Kiểm soát chi phí (quan trọng với credit 100 USD)
 Mức giá ước tính, **hãy kiểm tra bằng Azure Pricing Calculator ở East Asia**: 2 × B2ms chạy 24/7 chiếm phần lớn credit (khoảng 100+ USD/tháng), Postgres B1ms, disk, public IP của Load Balancer cộng thêm.
 - **Tắt khi không dùng**: `az aks stop -g rg-easymlops-student -n aks-easymlops-student` (không tính tiền node, vẫn tính disk) và `az postgres flexible-server stop -g rg-easymlops-student -n psql-easymlops-student` (tự bật lại sau 7 ngày). Bật lại bằng `start`.
 - Đặt **budget + cảnh báo** ở Cost Management (ví dụ 50%/80% credit).
 - Khi xong buổi học có thể `terraform destroy` toàn bộ; dữ liệu trong cụm sẽ mất.
-- Kafka Connect/Debezium cần DB nguồn CDC; nếu chưa có, scale Connect về 0 để tiết kiệm RAM.
+- Overlay student không gồm Kafka Connect / Debezium: secret `cdc-db-password` không được Terraform tạo, Postgres không có database/user `cdc`, và `wal_level` chưa phải `logical`.
 
 ## Giới hạn cần biết
 - 8GB/node là rất sát: nếu pod Kafka/Flink bị OOMKilled, nâng pool `data` lên `Standard_B4ms` (16GB) rồi chỉ chạy lúc cần.
