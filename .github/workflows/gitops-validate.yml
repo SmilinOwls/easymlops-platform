@@ -16,5 +16,5 @@ jobs:
           for d in gitops/apps/platform-baseline gitops/apps/kafka/overlays/* gitops/apps/flink/overlays/*; do
             echo "== $d"; kustomize build "$d" | kubeconform -strict -ignore-missing-schemas -summary -
           done
-      - name: Chặn placeholder còn sót ở prod
-        run: "! grep -R 'CHANGE_ME' gitops/apps/*/overlays/prod gitops/bootstrap/root-app.yaml"
+      - name: Chặn placeholder còn sót ở student
+        run: "! grep -R 'CHANGE_ME' gitops/apps/*/overlays/student gitops/bootstrap/root-app.yaml"
