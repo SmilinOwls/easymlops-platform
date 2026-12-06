@@ -11,7 +11,7 @@ patches:
       metadata: { name: flink-data }
   - target: { kind: FlinkDeployment, name: schema-validation }
     patch: |-
-      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:9132f3570a6ffdc521215ded3e1867bfbce8c18b" }
+      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:5449a48efcbf5c1f060c4bed37bb3bd96a1505d9" }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.type }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.storageDir }
       - { op: remove, path: /spec/flinkConfiguration/state.checkpoints.dir }
