@@ -52,9 +52,9 @@ resource "azurerm_private_dns_zone" "this" {
 }
 
 resource "azurerm_private_dns_zone_virtual_network_link" "this" {
-  for_each            = local.private_zones
-  name                = "link-${each.key}"
-  resource_group_name = var.rg_name
+  for_each              = local.private_zones
+  name                  = "link-${each.key}"
+  resource_group_name   = var.rg_name
   private_dns_zone_name = azurerm_private_dns_zone.this[each.key].name
-  virtual_network_id  = azurerm_virtual_network.this.id
+  virtual_network_id    = azurerm_virtual_network.this.id
 }
