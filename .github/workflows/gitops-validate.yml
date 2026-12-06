@@ -29,5 +29,5 @@ jobs:
           for d in "$@"; do
             echo "== $d"; kustomize build "$d" | kubeconform -strict -ignore-missing-schemas -summary -
           done
-      - name: Chặn placeholder còn sót ở student
-        run: "! grep -R 'CHANGE_ME' gitops/apps/*/overlays/student gitops/bootstrap/root-app.yaml"
+      - name: Chặn placeholder còn sót ở ${{ inputs.env }}
+        run: "! grep -R 'CHANGE_ME' gitops/apps/*/overlays/${{ inputs.env }} gitops/bootstrap/root-app.yaml"
