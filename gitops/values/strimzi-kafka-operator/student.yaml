@@ -1,1 +1,3 @@
-{}
+extraEnvs:
+  - name: STRIMZI_KUBERNETES_VERSION
+    value: "major=1,minor=36"
