@@ -1,5 +1,6 @@
 name: gitops-validate
 on:
+  workflow_dispatch:
   pull_request: { paths: ["gitops/**"] }
 jobs:
   validate:
