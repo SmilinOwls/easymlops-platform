@@ -7,7 +7,7 @@ patches:
   # Điền từ `terraform output` của stack prod
   - target: { kind: KafkaConnect, name: tracking-connect }
     patch: |-
-      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/kafka-connect:3.9.0-dbz2.7.3" }
+      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/kafka-connect:CHANGE_TAG" }
       - { op: replace, path: /spec/template/connectServiceAccount/metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_CLIENT_ID" }
   - target: { kind: SecretProviderClass, name: cdc-source }
     patch: |-

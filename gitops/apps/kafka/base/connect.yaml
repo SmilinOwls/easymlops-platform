@@ -8,7 +8,7 @@ metadata:
 spec:
   version: 3.9.0
   replicas: 2
-  image: easymlopsstudent8v9tw/easymlops/kafka-connect:3.9.0-dbz2.7.3
+  image: CHANGE_ME/easymlops/kafka-connect:CHANGE_TAG
   bootstrapServers: tracking-kafka-bootstrap:9092
   groupId: tracking-connect
   config:
