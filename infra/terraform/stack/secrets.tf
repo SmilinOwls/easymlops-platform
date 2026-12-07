@@ -30,8 +30,8 @@ locals {
   ]
 
   kv_secret_values = {
-    "airflow-metadata-connection"  = "postgresql+psycopg2://airflow:${local.pg_pw["airflow"]}@${local.pg_host}:5432/airflow?sslmode=require"
-    "airflow-conn-postgres-dwh"    = "postgres://dwh:${local.pg_pw["dwh"]}@${local.pg_host}:5432/dwh?sslmode=require"
+    "airflow-metadata-connection" = "postgresql+psycopg2://airflow:${local.pg_pw["airflow"]}@${local.pg_host}:5432/airflow?sslmode=require"
+    "airflow-conn-postgres-dwh"   = "postgres://dwh:${local.pg_pw["dwh"]}@${local.pg_host}:5432/dwh?sslmode=require"
     # Fernet key = base64 url-safe của đúng 32 byte
     "airflow-fernet-key"           = replace(replace(base64encode(random_password.fernet.result), "+", "-"), "/", "_")
     "airflow-webserver-secret-key" = random_password.airflow_webserver.result
