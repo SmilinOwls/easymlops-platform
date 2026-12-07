@@ -8,7 +8,8 @@ on:
         default: student
         options: [student, prod, test]
   push: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**"] }
-  pull_request: { paths: ["images/**", "src/streaming/**"] }
+  pull_request: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**"] }
+
 permissions: { id-token: write, contents: read }
 
 env:
@@ -26,7 +27,7 @@ jobs:
         include:
           - { image: kafka-connect, dockerfile: images/kafka-connect/Dockerfile, context: images/kafka-connect }
           - { image: flink-jobs,    dockerfile: images/flink/Dockerfile,         context: . }
-    environment: ${{ github.event_name == 'workflow_dispatch' && (inputs.env == 'prod' && 'production' || inputs.env) || 'student' }}
+    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -50,7 +51,7 @@ jobs:
           docker tag local/${{ matrix.image }}:${{ github.sha }} $T && docker push $T
 
   promote-test:
-    if: (github.event_name == 'workflow_dispatch' && inputs.env == 'test') || (github.event_name == 'push' && github.ref == 'refs/heads/test')
+    if: inputs.env == 'test' || (github.event_name == 'pull_request' && github.base_ref == 'test') || github.ref_name == 'test'
     needs: build
     runs-on: ubuntu-latest
     environment: test
@@ -68,10 +69,10 @@ jobs:
             --image easymlops/${{ matrix.image }}:${{ github.sha }}
 
   promote-prod:
-    if: (github.event_name == 'workflow_dispatch' && inputs.env == 'prod') || (github.event_name == 'push' && github.ref == 'refs/heads/prod')
+    if: inputs.env == 'prod' || (github.event_name == 'pull_request' && github.base_ref == 'prod') || github.ref_name == 'prod'
     needs: build
     runs-on: ubuntu-latest
-    environment: production
+    environment: prod
     strategy:
       matrix: { image: [kafka-connect, flink-jobs] }
     steps:

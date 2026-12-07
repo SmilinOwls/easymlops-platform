@@ -7,6 +7,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 python3
 RUN pip3 install --no-cache-dir apache-flink==1.17.1 kafka-python==2.0.2 loguru==0.7.0 python-dotenv \
     azure-identity==1.19.0 azure-storage-file-datalake==12.18.0
 COPY src/streaming /opt/flink/usrlib/src/streaming
-# Jar connector Kafka nằm trong /opt/flink/lib nên job không cần add_jars (utils/jars.py bỏ qua khi thư mục không tồn tại)
-COPY src/streaming/connectors/config/jars/*.jar /opt/flink/lib/
+# Chỉ copy đúng 2 jar job cần. KHÔNG dùng glob: thư mục còn flink-table-api-java (trùng bản trong Flink),
+# jackson/avro/postgresql/kafka-connect-* sẽ gây xung đột classpath hoặc phình image.
+COPY src/streaming/connectors/config/jars/flink-connector-kafka-1.17.1.jar /opt/flink/lib/
+COPY src/streaming/connectors/config/jars/kafka-clients-3.4.0.jar /opt/flink/lib/
 USER flink

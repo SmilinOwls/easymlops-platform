@@ -7,7 +7,7 @@ on:
         type: choice
         default: student
         options: [student, prod, test]
-  pull_request: { paths: ["infra/**"] }
+  pull_request: { branches: [main, prod, test], paths: ["infra/**"] }
   push: { branches: [main, prod, test], paths: ["infra/**"] }
   
 
@@ -19,14 +19,12 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
   ARM_USE_OIDC: true
   ARM_USE_AZUREAD: true
+  TARGET_ENV: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
   
 jobs:
   plan:
-    strategy:
-      matrix:
-        env: ${{ fromJSON(format('["{0}"]', github.event_name == 'workflow_dispatch' && inputs.env || github.ref == 'refs/heads/test' && 'test' || github.ref == 'refs/heads/prod' && 'prod' || github.base_ref == 'test' && 'test' || github.base_ref == 'prod' && 'prod' || 'student')) }}
     runs-on: ubuntu-latest
-    environment: ${{ matrix.env == 'prod' && 'production' || matrix.env }}
+    environment: ${{ env.TARGET_ENV }}
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -52,27 +50,27 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.9.8 }
+        with: { terraform_version: 1.11.1 }
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - run: terraform init -backend-config=envs/test.backend.hcl
-      - run: terraform apply -auto-approve -var-file=envs/test.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }} -var 
+      - run: terraform apply -auto-approve -var-file=envs/test.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}
         env: { ARM_USE_OIDC: "true" }
 
-  # environment "production" cấu hình required reviewers trong GitHub
+  # environment "prod" cấu hình required reviewers trong GitHub
   apply-prod:
-    if: (github.event_name == 'workflow_dispatch' && inputs.env == 'prod') || (github.event_name == 'push' && github.ref == 'refs/heads/prod')
+    if: inputs.env == 'prod' || (github.event_name == 'pull_request' && github.base_ref == 'prod') || github.ref_name == 'prod'
     needs: plan
     runs-on: ubuntu-latest
-    environment: production
+    environment: prod
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.9.8 }
+        with: { terraform_version: 1.11.1 }
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -83,7 +81,7 @@ jobs:
         env: { ARM_USE_OIDC: "true" }
 
   apply-student:
-    if: (github.event_name == 'workflow_dispatch' && inputs.env == 'student') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: inputs.env == 'student' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.ref_name == 'main'
     needs: plan
     runs-on: ubuntu-latest
     environment: student
@@ -91,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.9.8 }
+        with: { terraform_version: 1.11.1 }
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
