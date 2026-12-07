@@ -1,7 +1,7 @@
 images:
   airflow:
     repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
-    tag: 5b5cf16dce16c84b77fcc6037753e48820034c69
+    tag: 08a34a66b69dfcf2610a8ee1eae400e1352d7122
 # Giới hạn RAM chặt cho 2 node 8GB; xem PHASE4.md (ngân sách tài nguyên).
 scheduler:
   replicas: 1
