@@ -4,8 +4,8 @@ resources: [../../base]
 # Image build bởi CI (images/feast). Dùng `kustomize edit set image` hoặc scripts/fill_overlays.py --tag
 images:
   - name: feast-image
-    newName: easymlopsstudent8v9tw/easymlops/feast
-    newTag: CHANGE_ME_IMAGE_TAG
+    newName: easymlopsstudent8v9tw.azurecr.io/easymlops/feast
+    newTag: 5b5cf16dce16c84b77fcc6037753e48820034c69
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
   - name: feast-config
