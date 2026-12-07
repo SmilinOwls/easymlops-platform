@@ -1,0 +1,32 @@
+# Online store trong cluster (profile student bỏ Azure Managed Redis). Không bền vững: feature được
+# ghi lại liên tục bởi feast-ingest nên mất dữ liệu khi pod khởi động lại chỉ là tạm thời.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: redis, namespace: feast }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      nodeSelector: { pool: apps }
+      containers:
+        - name: redis
+          image: redis:7.2-alpine
+          command: ["sh", "-c", "exec redis-server --requirepass \"$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 128mb --maxmemory-policy allkeys-lru"]
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: feast-secrets, key: REDIS_PASSWORD } }
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { tcpSocket: { port: 6379 }, periodSeconds: 5 }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: redis, namespace: feast }
+spec:
+  selector: { app: redis }
+  ports: [{ port: 6379, targetPort: 6379 }]

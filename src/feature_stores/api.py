@@ -1,9 +1,11 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from feast import FeatureStore
 from pydantic import BaseModel
 
-store = FeatureStore(repo_path=".")
+store = FeatureStore(repo_path=os.getenv("FEAST_REPO_PATH", "."))
 
 app = FastAPI()
 

@@ -1,0 +1,42 @@
+# Tạo bảng feature_store.streaming_features (feast apply cần bảng tồn tại) rồi đăng ký feature view vào SQL registry.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: feast-apply
+  namespace: feast
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata: { labels: { app: feast-apply } }
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: { pool: apps }
+      initContainers:
+        - name: render-config
+          image: feast-image
+          command: ["python", "/app/render_config.py", "--template", "/app/feature_store.template.yaml", "--out", "/repo/feature_store.yaml"]
+          envFrom:
+            - configMapRef: { name: feast-config }
+            - secretRef: { name: feast-secrets }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      containers:
+        - name: apply
+          image: feast-image
+          command: ["sh", "-c", "set -e; cp /app/*.py /repo/; cp -r /app/sql /repo/; cd /repo; python -m feature_tables; feast apply"]
+          envFrom:
+            - configMapRef: { name: feast-config }
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: feast-secrets, key: PG_DWH_PASSWORD } }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      volumes:
+        - { name: repo, emptyDir: {} }

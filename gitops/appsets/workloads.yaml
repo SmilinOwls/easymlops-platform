@@ -18,6 +18,9 @@ spec:
                 - { app: platform-baseline, path: gitops/apps/platform-baseline, namespace: kube-system }
                 - { app: kafka, path: gitops/apps/kafka/overlays/ENV, namespace: kafka }
                 - { app: flink, path: gitops/apps/flink/overlays/ENV, namespace: flink }
+                - { app: db-bootstrap, path: gitops/apps/db-bootstrap/overlays/ENV, namespace: db-bootstrap }
+                - { app: airflow-support, path: gitops/apps/airflow-support/overlays/ENV, namespace: airflow }
+                - { app: feast, path: gitops/apps/feast/overlays/ENV, namespace: feast }
   template:
     metadata:
       name: '{{.app}}-{{.metadata.labels.env}}'

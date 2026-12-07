@@ -70,3 +70,18 @@ resource "azurerm_key_vault_secret" "admin_password" {
   key_vault_id = var.key_vault_id
   depends_on   = [var.depends_on_kv_role]
 }
+
+# ---- Mật khẩu cho từng ứng dụng (thay cho dùng chung tài khoản admin) ----
+resource "random_password" "app" {
+  for_each = toset(var.app_roles)
+  length   = 32
+  special  = false # tránh ký tự cần escape trong URL kết nối
+}
+
+resource "azurerm_key_vault_secret" "app_password" {
+  for_each     = toset(var.app_roles)
+  name         = "pg-${each.key}-password"
+  value        = random_password.app[each.key].result
+  key_vault_id = var.key_vault_id
+  depends_on   = [var.depends_on_kv_role]
+}

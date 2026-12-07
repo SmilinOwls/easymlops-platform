@@ -15,6 +15,7 @@ from feast.infra.contrib.spark_kafka_processor import (
     SparkProcessorConfig,
 )
 from loguru import logger
+from feature_tables import ensure_feature_tables
 from offline_write_batch import PostgreSQLOfflineWriter
 from pyspark.sql import SparkSession, Window
 from pyspark.sql.types import (
@@ -32,7 +33,9 @@ warnings.filterwarnings("ignore")
 # Set up logging
 logger.remove()
 logger.add(sys.stdout, level="DEBUG")
-logger.add("logs/ingest_stream.log", level="DEBUG")
+LOG_DIR = os.getenv("LOG_DIR", "logs")
+os.makedirs(LOG_DIR, exist_ok=True)
+logger.add(os.path.join(LOG_DIR, "ingest_stream.log"), level="DEBUG")
 
 # Kafka environment variables
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
@@ -110,7 +113,7 @@ SPARK_PACKAGES = (
 
 # Create SparkSession
 spark = (
-    SparkSession.builder.master("local[*]")
+    SparkSession.builder.master(os.getenv("SPARK_MASTER", "local[*]"))
     .appName("feast-feature-ingestion")
     .config("spark.jars.packages", SPARK_PACKAGES)
     .config("spark.sql.shuffle.partitions", 8)
@@ -134,7 +137,7 @@ postgres_writer = PostgreSQLOfflineWriter(
 )
 
 # Initialize the FeatureStore
-store = FeatureStore(repo_path=".")
+store = FeatureStore(repo_path=os.getenv("FEAST_REPO_PATH", "."))
 
 # Session data tracking (optional usage)
 session_activity_counts = defaultdict(int)
@@ -144,44 +147,7 @@ SESSION_TIMEOUT = timedelta(hours=24)
 
 def initialize_feature_tables():
     """Initialize feature tables in PostgreSQL if they don't exist."""
-    try:
-        # Define feature schema based on your feature view
-        feature_names = [
-            "price",
-            "brand",
-            "category_code_level1",
-            "category_code_level2",
-            "event_weekday",
-            "activity_count",
-            "is_purchased",
-        ]
-
-        feature_types = [
-            "float64",  # price
-            "string",  # brand
-            "string",  # category_code_level1
-            "string",  # category_code_level2
-            "int32",  # event_weekday
-            "int64",  # activity_count
-            "int32",  # is_purchased
-        ]
-
-        entity_names = ["user_id", "product_id", "user_session", "event_timestamp"]
-        entity_types = ["int64", "int64", "string", "datetime64[ns]"]
-
-        # Create table for streaming features
-        postgres_writer.create_table_from_features(
-            table_name="streaming_features",
-            feature_names=feature_names,
-            feature_types=feature_types,
-            entity_names=entity_names,
-            entity_types=entity_types,
-        )
-        logger.info("Successfully initialized feature tables in PostgreSQL")
-
-    except Exception as e:
-        logger.error(f"Failed to initialize feature tables: {str(e)}")
-        raise
+    ensure_feature_tables(postgres_writer)
 
 
 def preprocess_fn(df: pd.DataFrame) -> pd.DataFrame:

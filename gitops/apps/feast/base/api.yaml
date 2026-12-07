@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: feature-retrieval, namespace: feast }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: feature-retrieval } }
+  template:
+    metadata: { labels: { app: feature-retrieval } }
+    spec:
+      nodeSelector: { pool: apps }
+      initContainers:
+        - name: render-config
+          image: feast-image
+          command: ["python", "/app/render_config.py", "--template", "/app/feature_store.template.yaml", "--out", "/repo/feature_store.yaml"]
+          envFrom:
+            - configMapRef: { name: feast-config }
+            - secretRef: { name: feast-secrets }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      containers:
+        - name: api
+          image: feast-image
+          command: ["uvicorn", "api:app", "--host", "0.0.0.0", "--port", "8001"]
+          env:
+            - { name: FEAST_REPO_PATH, value: /repo }
+          ports: [{ containerPort: 8001 }]
+          readinessProbe: { httpGet: { path: /docs, port: 8001 }, initialDelaySeconds: 10, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      volumes:
+        - { name: repo, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: feature-retrieval, namespace: feast }
+spec:
+  selector: { app: feature-retrieval }
+  ports: [{ port: 8001, targetPort: 8001 }]

@@ -12,4 +12,4 @@ jobs:
         with: { python-version: "3.9" }   # khớp .python-version của dự án
       - run: pip install pandas
       - run: |
-          for d in streaming dags; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done
+          for d in streaming dags feast scripts; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done

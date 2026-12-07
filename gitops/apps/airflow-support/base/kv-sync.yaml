@@ -1,0 +1,36 @@
+# Pod "pause" chỉ để mount CSI: driver sẽ tạo/giữ K8s Secret (secretObjects) cho cả namespace,
+# không phụ thuộc việc pod ứng dụng nào khởi động trước.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kv-sync
+  namespace: airflow
+  annotations:
+    azure.workload.identity/client-id: CHANGE_ME_CLIENT_KV_SYNC
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: kv-sync, namespace: airflow }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: kv-sync } }
+  template:
+    metadata:
+      labels: { app: kv-sync, azure.workload.identity/use: "true" }
+    spec:
+      serviceAccountName: kv-sync
+      nodeSelector: { pool: apps }
+      containers:
+        - name: pause
+          image: registry.k8s.io/pause:3.9
+          resources:
+            requests: { cpu: 5m, memory: 8Mi }
+            limits: { memory: 16Mi }
+          volumeMounts:
+            - { name: secrets, mountPath: /mnt/secrets, readOnly: true }
+      volumes:
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: { secretProviderClass: kv-sync }

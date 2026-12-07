@@ -7,8 +7,8 @@ on:
         type: choice
         default: student
         options: [student, prod, test]
-  push: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**"] }
-  pull_request: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**"] }
+  push: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**", "src/orchestration/**", "src/feature_stores/**"] }
+  pull_request: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**", "src/orchestration/**", "src/feature_stores/**"] }
 
 permissions: { id-token: write, contents: read }
 
@@ -27,6 +27,8 @@ jobs:
         include:
           - { image: kafka-connect, dockerfile: images/kafka-connect/Dockerfile, context: images/kafka-connect }
           - { image: flink-jobs,    dockerfile: images/flink/Dockerfile,         context: . }
+          - { image: airflow,       dockerfile: images/airflow/Dockerfile,       context: src/orchestration }
+          - { image: feast,         dockerfile: images/feast/Dockerfile,         context: src/feature_stores }
     environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

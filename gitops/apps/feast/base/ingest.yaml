@@ -1,0 +1,40 @@
+# Spark Structured Streaming (local mode) đọc topic validated, ghi offline store (Postgres) + online store (Redis).
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: feast-ingest, namespace: feast }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: feast-ingest } }
+  template:
+    metadata: { labels: { app: feast-ingest } }
+    spec:
+      nodeSelector: { pool: apps }
+      initContainers:
+        - name: render-config
+          image: feast-image
+          command: ["python", "/app/render_config.py", "--template", "/app/feature_store.template.yaml", "--out", "/repo/feature_store.yaml"]
+          envFrom:
+            - configMapRef: { name: feast-config }
+            - secretRef: { name: feast-secrets }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      containers:
+        - name: ingest
+          image: feast-image
+          command: ["python", "ingest_stream.py"]
+          envFrom:
+            - configMapRef: { name: feast-config }
+          env:
+            - { name: FEAST_REPO_PATH, value: /repo }
+            - { name: SPARK_MASTER, value: "local[2]" }
+            - { name: LOG_DIR, value: /tmp/logs }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: feast-secrets, key: PG_DWH_PASSWORD } }
+          resources:
+            requests: { cpu: 500m, memory: 1536Mi }
+            limits: { memory: 2Gi }
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+      volumes:
+        - { name: repo, emptyDir: {} }

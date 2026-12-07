@@ -1,0 +1,35 @@
+images:
+  airflow:
+    repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
+    tag: CHANGE_ME_IMAGE_TAG
+# Giới hạn RAM chặt cho 2 node 8GB; xem PHASE4.md (ngân sách tài nguyên).
+scheduler:
+  replicas: 1
+  resources:
+    requests: { cpu: 200m, memory: 768Mi }
+    limits: { memory: 1280Mi }
+webserver:
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1280Mi }
+triggerer:
+  enabled: false        # chỉ cần cho deferrable operator (ray_provider) ở giai đoạn 5
+workers:
+  serviceAccount:
+    annotations:
+      azure.workload.identity/client-id: CHANGE_ME_CLIENT_AIRFLOW
+  resources:
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+config:
+  webserver:
+    workers: "1"
+  core:
+    parallelism: "2"
+    max_active_tasks_per_dag: "2"
+env:
+  - { name: AIRFLOW_VAR_DATA_LAKE_BACKEND, value: adls }
+  - { name: AIRFLOW_VAR_ADLS_ACCOUNT_URL, value: "https://easymlopsstudent8v9tw.dfs.core.windows.net" }
+  - { name: AIRFLOW_VAR_DATA_LAKE_CONTAINER, value: validated-events }
+  - { name: AIRFLOW_VAR_MAX_RECORDS_PER_RUN, value: "50000" }   # XCom chỉ chịu được dữ liệu nhỏ

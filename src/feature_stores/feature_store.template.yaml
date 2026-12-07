@@ -1,0 +1,22 @@
+# Template cho môi trường AKS: render lúc khởi động pod bằng render_config.py (initContainer).
+project: purchase_prediction
+registry:
+  registry_type: sql
+  path: postgresql+psycopg://feast:${PG_FEAST_PASSWORD}@${PG_HOST}:5432/feast_registry?sslmode=require
+  cache_ttl_seconds: 30
+  sqlalchemy_config_kwargs:
+    pool_pre_ping: true
+provider: local
+online_store:
+  type: redis
+  connection_string: "${REDIS_HOST}:6379,password=${REDIS_PASSWORD}"
+offline_store:
+  type: postgres
+  host: ${PG_HOST}
+  port: 5432
+  database: dwh
+  db_schema: dwh
+  user: feast
+  password: ${PG_FEAST_PASSWORD}
+  sslmode: require
+entity_key_serialization_version: 2

@@ -21,6 +21,10 @@ locals {
     flink         = { namespace = "flink", service_account = "flink-job", storage = true }
     feast         = { namespace = "feast", service_account = "feast", storage = false }
     serving       = { namespace = "serving", service_account = "serving", storage = false }
+    # Giai đoạn 4: Job tạo role DB và các Deployment kv-sync (mount CSI để đồng bộ secret Key Vault -> K8s Secret)
+    db-bootstrap    = { namespace = "db-bootstrap", service_account = "db-bootstrap", storage = false }
+    kv-sync-airflow = { namespace = "airflow", service_account = "kv-sync", storage = false }
+    kv-sync-feast   = { namespace = "feast", service_account = "kv-sync", storage = false }
   }
 }
 

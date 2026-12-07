@@ -1,0 +1,12 @@
+images:
+  airflow:
+    repository: CHANGE_ME_ACR/easymlops/airflow
+    tag: CHANGE_ME_IMAGE_TAG
+workers:
+  serviceAccount:
+    annotations:
+      azure.workload.identity/client-id: CHANGE_ME_CLIENT_AIRFLOW
+env:
+  - { name: AIRFLOW_VAR_DATA_LAKE_BACKEND, value: adls }
+  - { name: AIRFLOW_VAR_ADLS_ACCOUNT_URL, value: "https://CHANGE_ME_STORAGE.dfs.core.windows.net" }
+  - { name: AIRFLOW_VAR_DATA_LAKE_CONTAINER, value: validated-events }

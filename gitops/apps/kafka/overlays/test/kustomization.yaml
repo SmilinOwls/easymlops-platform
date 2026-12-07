@@ -15,7 +15,7 @@ patches:
       - { op: replace, path: /spec/config/offset.storage.replication.factor, value: 1 }
       - { op: replace, path: /spec/config/config.storage.replication.factor, value: 1 }
       - { op: replace, path: /spec/config/status.storage.replication.factor, value: 1 }
-      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/kafka-connect:3.9.0-dbz2.7.3" }
+      - { op: replace, path: /spec/image, value: "CHANGE_ME.azurecr.io/easymlops/kafka-connect:CHANGE_TAG" }
       - { op: replace, path: /spec/template/connectServiceAccount/metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_CLIENT_ID" }
   - target: { kind: SecretProviderClass, name: cdc-source }
     patch: |-

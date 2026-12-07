@@ -1,0 +1,54 @@
+# Chart apache-airflow/airflow. KubernetesExecutor: mỗi task là một pod, không cần Redis/Celery/Flower.
+executor: KubernetesExecutor
+
+# images.airflow.repository/tag và client-id nằm trong <env>.yaml (giá trị riêng từng môi trường)
+images:
+  airflow:
+    pullPolicy: IfNotPresent
+
+# Secret do kv-sync (app airflow-support) tạo từ Key Vault
+data:
+  metadataSecretName: airflow-metadata
+fernetKeySecretName: airflow-fernet
+webserverSecretKeySecretName: airflow-webserver-secret
+extraEnvFrom: |
+  - secretRef:
+      name: airflow-connections
+
+postgresql: { enabled: false }
+redis: { enabled: false }
+statsd: { enabled: false }
+flower: { enabled: false }
+pgbouncer: { enabled: false }
+
+# Argo CD không chạy Helm hook
+migrateDatabaseJob: { useHelmHooks: false }
+createUserJob: { useHelmHooks: false }
+webserver:
+  defaultUser: { enabled: false }   # tạo user thủ công: airflow users create ...
+
+nodeSelector: { pool: apps }
+
+dags:
+  persistence: { enabled: false }
+  gitSync: { enabled: false }
+
+# Log của pod task biến mất khi task xong: dùng Azure Files (RWX) để xem lại trong UI
+logs:
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClassName: azurefile-csi
+
+workers:
+  serviceAccount:
+    create: true
+    name: airflow-worker                       # khớp Terraform (workload identity airflow)
+  labels:
+    azure.workload.identity/use: "true"        # CẦN XÁC NHẬN: pod task phải có label này (kubectl get pod --show-labels)
+
+config:
+  core:
+    load_examples: "False"
+  webserver:
+    expose_config: "False"

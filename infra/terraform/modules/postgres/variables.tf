@@ -19,3 +19,8 @@ variable "depends_on_kv_role" {
   type        = string
   default     = ""
 }
+variable "app_roles" {
+  description = "Role ứng dụng: mật khẩu sinh ngẫu nhiên và lưu Key Vault; role được tạo bởi Job db-bootstrap"
+  type        = list(string)
+  default     = ["airflow", "mlflow", "superset", "dwh", "feast"]
+}

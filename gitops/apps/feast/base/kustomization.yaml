@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [secretproviderclass.yaml, kv-sync.yaml, redis.yaml, api.yaml, ingest.yaml, apply-job.yaml]
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: feast-config
+    namespace: feast
+    literals:
+      - PG_HOST=CHANGE_ME_PG_HOST            # template feature_store.yaml
+      - REDIS_HOST=redis
+      - PGSSLMODE=require                      # Azure Postgres bắt buộc SSL (libpq)
+      - POSTGRES_HOST=CHANGE_ME_PG_HOST        # ingest_stream.py / feature_tables.py
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=dwh
+      - POSTGRES_SCHEMA=feature_store
+      - POSTGRES_USER=dwh
+      - KAFKA_BOOTSTRAP_SERVERS=tracking-kafka-bootstrap.kafka.svc:9092
+      - KAFKA_INPUT_TOPIC=tracking.user_behavior.validated

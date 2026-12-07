@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+# Image build bởi CI (images/feast). Dùng `kustomize edit set image` hoặc scripts/fill_overlays.py --tag
+images:
+  - name: feast-image
+    newName: easymlopsstudent8v9tw/easymlops/feast
+    newTag: CHANGE_ME_IMAGE_TAG
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: feast-config
+    namespace: feast
+    behavior: merge
+    literals:
+      - PG_HOST=psql-easymlops-student.postgres.database.azure.com
+      - POSTGRES_HOST=psql-easymlops-student.postgres.database.azure.com
+patches:
+  - target: { kind: ServiceAccount, name: kv-sync }
+    patch: |-
+      - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_CLIENT_KV_SYNC_FEAST" }
+  - target: { kind: SecretProviderClass, name: kv-sync }
+    patch: |-
+      - { op: replace, path: /spec/parameters/clientID, value: "CHANGE_ME_CLIENT_KV_SYNC_FEAST" }
+      - { op: replace, path: /spec/parameters/keyvaultName, value: "kv-easymlopsstudent8v9tw" }
+      - { op: replace, path: /spec/parameters/tenantId, value: "40127cd4-45f3-49a3-b05d-315a43a9f033" }
+# --- TUỲ CHỌN: node apps không đủ RAM cho Airflow + Spark cùng lúc (xem PHASE4.md). Khi đã tạm dừng Flink job,
+# bỏ comment để chạy feast-ingest trên node data (node này có taint workload=data):
+#  - target: { kind: Deployment, name: feast-ingest }
+#    patch: |-
+#      - { op: replace, path: /spec/template/spec/nodeSelector, value: { pool: data } }
+#      - { op: add, path: /spec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }

@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-bootstrap
+  namespace: db-bootstrap
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: { azure.workload.identity/use: "true" }
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: db-bootstrap
+      nodeSelector: { pool: apps }
+      containers:
+        - name: psql
+          image: postgres:16-alpine
+          command: ["sh", "/scripts/bootstrap.sh"]
+          env:
+            - { name: PG_HOST, value: CHANGE_ME_PG_HOST }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          volumeMounts:
+            - { name: secrets, mountPath: /mnt/secrets, readOnly: true }
+            - { name: script, mountPath: /scripts }
+      volumes:
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: { secretProviderClass: db-bootstrap }
+        - name: script
+          configMap: { name: db-bootstrap-script, defaultMode: 0755 }

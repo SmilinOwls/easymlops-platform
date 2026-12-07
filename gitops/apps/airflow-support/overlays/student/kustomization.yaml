@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+patches:
+  - target: { kind: ServiceAccount, name: kv-sync }
+    patch: |-
+      - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "CHANGE_ME_CLIENT_KV_SYNC_AIRFLOW" }
+  - target: { kind: SecretProviderClass, name: kv-sync }
+    patch: |-
+      - { op: replace, path: /spec/parameters/clientID, value: "CHANGE_ME_CLIENT_KV_SYNC_AIRFLOW" }
+      - { op: replace, path: /spec/parameters/keyvaultName, value: "kv-easymlopsstudent8v9tw" }
+      - { op: replace, path: /spec/parameters/tenantId, value: "40127cd4-45f3-49a3-b05d-315a43a9f033" }
