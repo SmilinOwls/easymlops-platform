@@ -15,5 +15,5 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pandas PyYAML
       - name: Run unit tests
-      - run: |
+        run: |
           for d in streaming dags feast scripts; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done
