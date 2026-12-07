@@ -22,8 +22,11 @@ env:
   
 jobs:
   plan:
+    strategy:
+      matrix:
+        env: ${{ fromJSON(format('["{0}"]', inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+    environment: ${{ matrix.env }}
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
