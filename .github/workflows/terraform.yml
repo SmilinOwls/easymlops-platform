@@ -19,12 +19,11 @@ env:
   ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
   ARM_USE_OIDC: true
   ARM_USE_AZUREAD: true
-  TARGET_ENV: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
   
 jobs:
   plan:
     runs-on: ubuntu-latest
-    environment: ${{ env.TARGET_ENV }}
+    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
     defaults: { run: { working-directory: infra/terraform/stack } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
