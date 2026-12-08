@@ -32,7 +32,13 @@ GRANT SELECT ON ALL TABLES IN SCHEMA dwh, feature_store TO feast;
 ALTER DEFAULT PRIVILEGES FOR ROLE dwh IN SCHEMA dwh, feature_store GRANT SELECT ON TABLES TO feast;
 SQL
 
-echo "== schema trong database feast_registry"
+echo "== schema public trong database airflow"
+
+PGDATABASE=airflow psql -v ON_ERROR_STOP=1 <<'SQL'
+GRANT USAGE, CREATE ON SCHEMA public TO airflow;
+SQL
+
+echo "== schema public trong database feast_registry"
 PGDATABASE=feast_registry psql -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE, CREATE ON SCHEMA public TO feast;
 SQL
