@@ -34,8 +34,8 @@ spec:
     metadata:
       labels: { azure.workload.identity/use: "true" }
     spec:
-      # nodeSelector: { pool: data }
-      # tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
+      nodeSelector: { pool: data }
+      tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
       containers:
         - name: flink-main-container
           envFrom:
