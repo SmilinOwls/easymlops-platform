@@ -8,6 +8,7 @@ spec:
   ingress:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: producer } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: feast } }
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: strimzi-system } }
       ports:

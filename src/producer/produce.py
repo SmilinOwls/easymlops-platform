@@ -8,7 +8,6 @@ import pandas as pd
 from dotenv import load_dotenv
 from kafka import KafkaAdminClient, KafkaProducer
 from kafka.admin import NewTopic
-from schema_registry.client import SchemaRegistryClient, schema
 
 load_dotenv()
 
@@ -23,6 +22,12 @@ INVALID_RATIO = float(os.getenv("PRODUCER_INVALID_RATIO", "0.1"))
 SEND_INTERVAL_SECONDS = float(os.getenv("PRODUCER_SEND_INTERVAL_SECONDS", "0.05"))
 PARTITIONS = int(os.getenv("PRODUCER_TOPIC_PARTITIONS", "12"))
 REPLICATION_FACTOR = int(os.getenv("PRODUCER_TOPIC_REPLICATION", "1"))
+# Trên AKS không có Schema Registry (Flink kiểm tra bằng schema nhúng trong từng message): đặt false.
+USE_REGISTRY = os.getenv("SCHEMA_REGISTRY_ENABLED", "true").lower() == "true"
+# Mặc định (true) giữ hành vi cũ: xoá topic trước khi gửi. TUYỆT ĐỐI để false khi Flink đang chạy.
+TEARDOWN = os.getenv("PRODUCER_TEARDOWN", "true").lower() == "true"
+MAX_RECORDS = int(os.getenv("PRODUCER_MAX_RECORDS", "0"))  # 0 = gửi hết file
+DATA_PATH = os.getenv("PRODUCER_DATA_PATH", "data/sample.parquet")
 
 parser = argparse.ArgumentParser()
 parser.add_argument(
@@ -96,19 +101,23 @@ def create_streams(servers, avro_schemas_path, schema_registry_client):
             sleep(10)
             pass
 
-    # Add retry logic for schema registry
-    for _ in range(10):
-        try:
-            schema_registry_client.get_subjects()
-            print("SUCCESS: connected to schema registry")
-            break
-        except Exception as e:
-            print(
-                f"Failed to connect to schema registry: {e}. Retrying in 10 seconds..."
-            )
-            sleep(10)
-    else:
-        raise Exception("Failed to connect to schema registry after 10 attempts")
+    if producer is None or admin is None:
+        raise RuntimeError(f"Không kết nối được Kafka tại {servers} sau 10 lần thử")
+
+    # Add retry logic for schema registry (bỏ qua khi SCHEMA_REGISTRY_ENABLED=false)
+    if schema_registry_client is not None:
+        for _ in range(10):
+            try:
+                schema_registry_client.get_subjects()
+                print("SUCCESS: connected to schema registry")
+                break
+            except Exception as e:
+                print(
+                    f"Failed to connect to schema registry: {e}. Retrying in 10 seconds..."
+                )
+                sleep(10)
+        else:
+            raise Exception("Failed to connect to schema registry after 10 attempts")
 
     # Load the Avro schema
     avro_schema_path = f"{avro_schemas_path}/ecommerce_events.avsc"
@@ -117,8 +126,11 @@ def create_streams(servers, avro_schemas_path, schema_registry_client):
 
     # Load data and prepare for batch processing
     try:
-        df = pd.read_parquet("data/sample.parquet")
-        print(f"Loaded {len(df)} records from parquet file")
+        df = pd.read_parquet(DATA_PATH)
+        if MAX_RECORDS > 0:
+            df = df.head(MAX_RECORDS)
+        total = len(df)
+        print(f"Loaded {total} records from {DATA_PATH}")
 
         def format_record(row):
             record = {
@@ -142,9 +154,8 @@ def create_streams(servers, avro_schemas_path, schema_registry_client):
             }
             return json.dumps(formatted_record)
 
-        print("Formatting records...")
-        records = df.apply(format_record, axis=1).tolist()
-        print(f"Formatted {len(records)} records")
+        # Sinh lười từng bản ghi: trước đây dựng sẵn cả danh sách JSON (1 triệu dòng ≈ vài GB RAM)
+        records = (format_record(row) for _, row in df.iterrows())
 
     except Exception as e:
         print(f"Error loading/processing parquet file: {e}")
@@ -155,22 +166,27 @@ def create_streams(servers, avro_schemas_path, schema_registry_client):
     create_topic(admin, topic_name=topic_name)
 
     # Register schema if needed
-    schema_version_info = schema_registry_client.check_version(
-        f"{topic_name}-schema", schema.AvroSchema(parsed_avro_schema)
-    )
-    if schema_version_info is not None:
-        schema_id = schema_version_info.schema_id
-        print(f"Found existing schema ID: {schema_id}. Skipping creation!")
-    else:
-        schema_id = schema_registry_client.register(
+    if schema_registry_client is not None:
+        from schema_registry.client import schema
+
+        schema_version_info = schema_registry_client.check_version(
             f"{topic_name}-schema", schema.AvroSchema(parsed_avro_schema)
         )
-        print(f"Registered new schema with ID: {schema_id}")
+        if schema_version_info is not None:
+            schema_id = schema_version_info.schema_id
+            print(f"Found existing schema ID: {schema_id}. Skipping creation!")
+        else:
+            schema_id = schema_registry_client.register(
+                f"{topic_name}-schema", schema.AvroSchema(parsed_avro_schema)
+            )
+            print(f"Registered new schema with ID: {schema_id}")
 
     # Batch send records
     print(f"Starting to send records (invalid_ratio={INVALID_RATIO}, interval={SEND_INTERVAL_SECONDS}s)...")
+    sent = 0
     for i, record in enumerate(records):
         producer.send(topic_name, value=record)
+        sent += 1
 
         if i % 1000 == 0:
             print(f"Sent {i} records")
@@ -180,7 +196,7 @@ def create_streams(servers, avro_schemas_path, schema_registry_client):
 
     # Make sure all messages are sent
     producer.flush()
-    print(f"Finished sending {len(records)} records")
+    print(f"Finished sending {sent} records")
 
 
 def teardown_stream(topic_name, servers=["localhost:9092"]):
@@ -199,15 +215,22 @@ if __name__ == "__main__":
     servers = parsed_args["bootstrap_servers"]
     schema_registry_server = parsed_args["schema_registry_server"]
 
-    # Tear down all previous streams
-    print("Tearing down all existing topics!")
-    for device_id in range(NUM_DEVICES):
-        try:
-            teardown_stream(OUTPUT_TOPICS, [servers])
-        except Exception as e:
-            print(f"Topic device_{device_id} does not exist. Skipping...! {e}")
+    # Tear down all previous streams (PRODUCER_TEARDOWN=false trên cluster: topic do Strimzi quản lý)
+    if TEARDOWN:
+        print("Tearing down all existing topics!")
+        for device_id in range(NUM_DEVICES):
+            try:
+                teardown_stream(OUTPUT_TOPICS, [servers])
+            except Exception as e:
+                print(f"Topic device_{device_id} does not exist. Skipping...! {e}")
+    else:
+        print("PRODUCER_TEARDOWN=false: giữ nguyên topic hiện có")
 
     if mode == "setup":
         avro_schemas_path = parsed_args["avro_schemas_path"]
-        schema_registry_client = SchemaRegistryClient(url=schema_registry_server)
+        schema_registry_client = None
+        if USE_REGISTRY:
+            from schema_registry.client import SchemaRegistryClient
+
+            schema_registry_client = SchemaRegistryClient(url=schema_registry_server)
         create_streams([servers], avro_schemas_path, schema_registry_client)

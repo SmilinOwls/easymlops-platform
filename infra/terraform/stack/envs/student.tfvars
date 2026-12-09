@@ -17,7 +17,7 @@ upgrade_channel         = "none" # không để surge node vượt quota vCPU
 node_os_upgrade_channel = "None"
 
 # Không chia zone: tránh lỗi quota/policy của subscription sinh viên
-system_pool          = { vm_size = "Standard_B2as_v2", min = 1, max = 1, zones = [] }
+system_pool          = { vm_size = "Standard_B2as_v2", min = 1, max = 2, zones = [] }
 system_critical_only = false # system pool cũng chạy operators/ingress
 system_labels        = { pool = "apps" }
 
@@ -27,6 +27,6 @@ pools = {
 }
 
 # Burstable, không HA. Nếu báo "location not available", thử southeastasia hoặc chạy Postgres trong cluster.
-postgres = { sku_name = "GP_Standard_D2ds_v5", storage_mb = 32768, ha = false, backup_days = 7, geo_backup = false }
+postgres = { sku_name = "B_Standard_B2als_v2", storage_mb = 32768, ha = false, backup_days = 7, geo_backup = false }
 # Bỏ Azure Managed Redis (đắt): sẽ chạy Redis nhỏ trong cluster ở giai đoạn Feast
 redis = { sku_name = "Balanced_B0", ha = false, enabled = false }

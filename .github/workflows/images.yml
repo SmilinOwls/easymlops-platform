@@ -25,6 +25,7 @@ jobs:
     strategy:
       matrix:
         include:
+          - { image: producer,      dockerfile: images/producer/Dockerfile,      context: src/producer }
           - { image: kafka-connect, dockerfile: images/kafka-connect/Dockerfile, context: images/kafka-connect }
           - { image: flink-jobs,    dockerfile: images/flink/Dockerfile,         context: . }
           - { image: airflow,       dockerfile: images/airflow/Dockerfile,       context: src/orchestration }

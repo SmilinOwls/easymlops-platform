@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [namespace.yaml, job.yaml]
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: producer-config
+    namespace: producer
+    literals:
+      - KAFKA_BOOTSTRAP_SERVERS=tracking-kafka-bootstrap.kafka.svc:9092
+      - KAFKA_OUTPUT_TOPICS=tracking.raw_user_behavior
+      - SCHEMA_REGISTRY_ENABLED=false     # AKS không có Schema Registry
+      - PRODUCER_TEARDOWN=false           # không xoá topic đang có Flink đọc
+      - PRODUCER_MAX_RECORDS=100000       # 0 = gửi hết file (1 triệu dòng)
+      - PRODUCER_INVALID_RATIO=0.1        # 10% event lỗi để thử nhánh invalid; 0 để tắt
+      - PRODUCER_SEND_INTERVAL_SECONDS=0.05   # 20 event/s; 0 = nhanh nhất có thể
+images:
+  - name: producer-image
+    newName: easymlopsstudent8v9tw.azurecr.io/easymlops/producer
+    newTag: 08a34a66b69dfcf2610a8ee1eae400e1352d7122

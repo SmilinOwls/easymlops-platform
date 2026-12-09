@@ -58,11 +58,11 @@ resource "azurerm_postgresql_flexible_server_database" "this" {
 }
 
 # Bật PgBouncer tích hợp: Airflow/MLflow/Superset mở nhiều connection
-resource "azurerm_postgresql_flexible_server_configuration" "pgbouncer" {
-  name      = "pgbouncer.enabled"
-  server_id = azurerm_postgresql_flexible_server.this.id
-  value     = "true"
-}
+# resource "azurerm_postgresql_flexible_server_configuration" "pgbouncer" {
+#   name      = "pgbouncer.enabled"
+#   server_id = azurerm_postgresql_flexible_server.this.id
+#   value     = "true"
+# }
 
 resource "azurerm_key_vault_secret" "admin_password" {
   name         = "pg-admin-password"

@@ -1,0 +1,25 @@
+# Chạy tay (KHÔNG nằm trong ApplicationSet): kubectl apply -k gitops/jobs/producer
+# Job được tạo mới mỗi lần chạy: xoá job cũ trước (kubectl -n producer delete job producer).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: producer
+  namespace: producer
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels: { app: producer }
+    spec:
+      restartPolicy: Never
+      nodeSelector: { pool: apps }
+      containers:
+        - name: producer
+          image: producer-image
+          args: ["--mode", "setup"]
+          envFrom:
+            - configMapRef: { name: producer-config }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
