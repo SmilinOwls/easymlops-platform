@@ -2,34 +2,41 @@ images:
   airflow:
     repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
     tag: 08a34a66b69dfcf2610a8ee1eae400e1352d7122
-# Giới hạn RAM chặt cho 2 node 8GB; xem PHASE4.md (ngân sách tài nguyên).
+
+# Student cluster: 2 x B2ms (8 GiB each); Airflow is pinned to the apps node.
+# Keep KubernetesExecutor concurrency low so task pods do not exhaust node memory.
 scheduler:
   replicas: 1
   resources:
-    requests: { cpu: 200m, memory: 768Mi }
-    limits: { memory: 1280Mi }
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { cpu: 750m, memory: 1Gi }
+
 webserver:
   replicas: 1
   resources:
-    requests: { cpu: 100m, memory: 768Mi }
-    limits: { memory: 1280Mi }
+    requests: { cpu: 100m, memory: 384Mi }
+    limits: { cpu: 500m, memory: 768Mi }
+
 triggerer:
-  enabled: false        # chỉ cần cho deferrable operator (ray_provider) ở giai đoạn 5
+  enabled: false # Enable only when DAGs use deferrable operators.
+
 workers:
   serviceAccount:
     annotations:
       azure.workload.identity/client-id: a92f59c3-a68a-4da0-ac8a-9c37aa1e3e95
   resources:
-    requests: { cpu: 100m, memory: 512Mi }
-    limits: { memory: 1536Mi }
+    requests: { cpu: 200m, memory: 512Mi }
+    limits: { cpu: 1, memory: 1Gi }
+
 config:
   webserver:
     workers: "1"
   core:
     parallelism: "2"
     max_active_tasks_per_dag: "2"
+
 env:
   - { name: AIRFLOW_VAR_DATA_LAKE_BACKEND, value: adls }
   - { name: AIRFLOW_VAR_ADLS_ACCOUNT_URL, value: "https://easymlopsstudent8v9tw.dfs.core.windows.net" }
   - { name: AIRFLOW_VAR_DATA_LAKE_CONTAINER, value: validated-events }
-  - { name: AIRFLOW_VAR_MAX_RECORDS_PER_RUN, value: "50000" }   # XCom chỉ chịu được dữ liệu nhỏ
+  - { name: AIRFLOW_VAR_MAX_RECORDS_PER_RUN, value: "50000" } # Keep task payloads out of XCom.
