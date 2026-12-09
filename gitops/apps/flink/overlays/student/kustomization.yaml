@@ -24,8 +24,8 @@ patches:
       - { op: remove, path: /spec/podTemplate/spec/volumes }
       - { op: remove, path: /spec/podTemplate/spec/containers/0/volumeMounts }
       # JobManager 1Gi + TaskManager 1536Mi; chừa RAM cho Kafka và hệ thống trên node data 8Gi.
-      - { op: replace, path: /spec/jobManager/resource, value: { memory: 1024m, cpu: 0.5 } }
-      - { op: replace, path: /spec/taskManager/resource, value: { memory: 1536m, cpu: 1 } }
+      - { op: replace, path: /spec/jobManager/resource, value: { memory: 1024m, cpu: 0.25 } }
+      - { op: replace, path: /spec/taskManager/resource, value: { memory: 1536m, cpu: 0.5 } }
       - { op: replace, path: /spec/job/upgradeMode, value: stateless }
 
   - target: { kind: ServiceAccount, name: flink-job }
