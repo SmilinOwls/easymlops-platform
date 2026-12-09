@@ -1,14 +1,16 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
+
 patches:
-  # Không dùng Azure Files premium (PVC tối thiểu 100Gi): job stateless, không HA
+  # Không dùng Azure Files Premium (PVC tối thiểu 100Gi); job student chạy stateless, không HA.
   - target: { kind: PersistentVolumeClaim, name: flink-data }
     patch: |-
       $patch: delete
       apiVersion: v1
       kind: PersistentVolumeClaim
       metadata: { name: flink-data }
+
   - target: { kind: FlinkDeployment, name: schema-validation }
     patch: |-
       - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:b667ccdea3a8c277016729af98552876fe94d696" }
@@ -21,12 +23,15 @@ patches:
       - { op: replace, path: /spec/flinkConfiguration/taskmanager.numberOfTaskSlots, value: "4" }
       - { op: remove, path: /spec/podTemplate/spec/volumes }
       - { op: remove, path: /spec/podTemplate/spec/containers/0/volumeMounts }
+      # JobManager 1Gi + TaskManager 1536Mi; chừa RAM cho Kafka và hệ thống trên node data 8Gi.
       - { op: replace, path: /spec/jobManager/resource, value: { memory: 1024m, cpu: 0.5 } }
       - { op: replace, path: /spec/taskManager/resource, value: { memory: 1536m, cpu: 1 } }
       - { op: replace, path: /spec/job/upgradeMode, value: stateless }
+
   - target: { kind: ServiceAccount, name: flink-job }
     patch: |-
       - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "a0a5ed4f-674b-4fbd-9b02-06070f28e8cb" }
+
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
   - name: flink-config
