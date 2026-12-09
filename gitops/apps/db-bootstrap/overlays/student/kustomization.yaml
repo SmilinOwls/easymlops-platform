@@ -1,6 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
+
+# Job chỉ chạy khi Argo CD PostSync; resource nhỏ là đủ cho thao tác tạo database/user.
 patches:
   - target: { kind: ServiceAccount, name: db-bootstrap }
     patch: |-
