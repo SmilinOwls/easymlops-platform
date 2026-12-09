@@ -1,6 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
+
+# Pod kv-sync chỉ mount CSI để đồng bộ secret từ Key Vault; resource được giữ rất thấp.
 patches:
   - target: { kind: ServiceAccount, name: kv-sync }
     patch: |-

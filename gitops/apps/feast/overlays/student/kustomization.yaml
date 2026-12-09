@@ -1,11 +1,14 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
-# Image build bởi CI (images/feast). Dùng `kustomize edit set image` hoặc scripts/fill_overlays.py --tag
+
+# Image được build từ CI (images/feast). Có thể cập nhật bằng kustomize edit set image
+# hoặc scripts/fill_overlays.py --tag.
 images:
   - name: feast-image
     newName: easymlopsstudent8v9tw.azurecr.io/easymlops/feast
     newTag: 08a34a66b69dfcf2610a8ee1eae400e1352d7122
+
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
   - name: feast-config
@@ -14,7 +17,21 @@ configMapGenerator:
     literals:
       - PG_HOST=psql-easymlops-student.postgres.database.azure.com
       - POSTGRES_HOST=psql-easymlops-student.postgres.database.azure.com
+
 patches:
+  # Giảm Spark local mode xuống 1 worker thread để tránh tranh chấp RAM/CPU với Airflow.
+  # Giữ ingest ở mức 1Gi request / 1536Mi limit; không nên hạ thấp hơn khi chạy Spark.
+  - target: { kind: Deployment, name: feast-ingest }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/1/value
+        value: "local[1]"
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 400m, memory: 1Gi }
+          limits: { cpu: "1", memory: 1536Mi }
+
   - target: { kind: ServiceAccount, name: kv-sync }
     patch: |-
       - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "6595b5a6-fc8c-4af5-895f-24f366d5f461" }
@@ -23,8 +40,10 @@ patches:
       - { op: replace, path: /spec/parameters/clientID, value: "6595b5a6-fc8c-4af5-895f-24f366d5f461" }
       - { op: replace, path: /spec/parameters/keyvaultName, value: "kv-easymlopsstudent8v9tw" }
       - { op: replace, path: /spec/parameters/tenantId, value: "40127cd4-45f3-49a3-b05d-315a43a9f033" }
-# --- TUỲ CHỌN: node apps không đủ RAM cho Airflow + Spark cùng lúc (xem PHASE4.md). Khi đã tạm dừng Flink job,
-# bỏ comment để chạy feast-ingest trên node data (node này có taint workload=data):
+
+# TÙY CHỌN: node apps có thể không đủ RAM khi chạy đồng thời Airflow và Spark.
+# Khi đã tạm dừng Flink job, có thể bỏ comment để chuyển feast-ingest sang node data
+# (node data có taint workload=data):
 #  - target: { kind: Deployment, name: feast-ingest }
 #    patch: |-
 #      - { op: replace, path: /spec/template/spec/nodeSelector, value: { pool: data } }

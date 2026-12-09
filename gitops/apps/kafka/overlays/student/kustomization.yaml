@@ -1,19 +1,22 @@
-# Student (8GB/node) không chạy Kafka Connect / Debezium.
+# Student (8GiB/node) không chạy Kafka Connect / Debezium.
 # Base vẫn khai báo connect.yaml, connector-debezium.yaml và SecretProviderClass
-# cho test/prod. Overlay này xóa chúng lúc render: Terraform không tạo secret
-# cdc-db-password, module Postgres không có DB/user cdc, và wal_level=logical
-# chưa được bật. CDC chỉ là nguồn demo; Flink vẫn đọc tracking.raw_user_behavior.
+# cho test/prod. Overlay này xóa chúng khi render: Terraform không tạo secret
+# cdc-db-password, module PostgreSQL không có DB/user cdc và wal_level=logical
+# chưa được bật. Flink đọc trực tiếp tracking.raw_user_behavior.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base
   - kafka.yaml
+
 patches:
+  # Một broker nên topic phải dùng replication factor = 1.
   - target: { kind: KafkaTopic }
     patch: |-
       - { op: replace, path: /spec/replicas, value: 1 }
       - { op: replace, path: /spec/partitions, value: 3 }
       - { op: replace, path: /spec/config/min.insync.replicas, value: "1" }
+
   - patch: |-
       $patch: delete
       apiVersion: kafka.strimzi.io/v1beta2
@@ -21,6 +24,7 @@ patches:
       metadata:
         name: tracking-connect
         namespace: kafka
+
   - patch: |-
       $patch: delete
       apiVersion: kafka.strimzi.io/v1beta2
@@ -28,6 +32,7 @@ patches:
       metadata:
         name: cdc-postgresql
         namespace: kafka
+
   - patch: |-
       $patch: delete
       apiVersion: secrets-store.csi.x-k8s.io/v1
