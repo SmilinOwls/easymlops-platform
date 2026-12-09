@@ -27,6 +27,6 @@ pools = {
 }
 
 # Burstable, không HA. Nếu báo "location not available", thử southeastasia hoặc chạy Postgres trong cluster.
-postgres = { sku_name = "B_Standard_B2als_v2", storage_mb = 32768, ha = false, backup_days = 7, geo_backup = false }
+postgres = { sku_name = "B_Standard_B2s", storage_mb = 32768, ha = false, backup_days = 7, geo_backup = false }
 # Bỏ Azure Managed Redis (đắt): sẽ chạy Redis nhỏ trong cluster ở giai đoạn Feast
 redis = { sku_name = "Balanced_B0", ha = false, enabled = false }

@@ -3,5 +3,4 @@
 *.tfvars.local
 __pycache__/
 .env
-data/
 .DS_Store
