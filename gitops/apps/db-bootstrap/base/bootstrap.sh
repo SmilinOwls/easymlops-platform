@@ -38,6 +38,11 @@ PGDATABASE=airflow psql -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE, CREATE ON SCHEMA public TO airflow;
 SQL
 
+echo "== schema public trong database mlflow"
+PGDATABASE=mlflow psql -v ON_ERROR_STOP=1 <<'SQL'
+GRANT USAGE, CREATE ON SCHEMA public TO mlflow;
+SQL
+
 echo "== schema public trong database feast_registry"
 PGDATABASE=feast_registry psql -v ON_ERROR_STOP=1 <<'SQL'
 GRANT USAGE, CREATE ON SCHEMA public TO feast;
