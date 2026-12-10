@@ -13,7 +13,7 @@ configMapGenerator:
     namespace: ray
     behavior: merge
     literals:
-      - ADLS_ACCOUNT=https://easymlopsstudent8v9tw.dfs.core.windows.net
+      - ADLS_ACCOUNT=easymlopsstudent8v9tw
       - TRAIN_NUM_WORKERS=1
       - TRAIN_CPUS_PER_WORKER=1
       - TRAIN_NUM_BOOST_ROUND=5
