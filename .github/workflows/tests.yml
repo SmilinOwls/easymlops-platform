@@ -16,4 +16,4 @@ jobs:
           python -m pip install pandas PyYAML
       - name: Run unit tests
         run: |
-          for d in streaming dags feast producer trainning; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done
+          for d in streaming dags feast producer training; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done
