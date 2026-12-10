@@ -13,7 +13,7 @@ def tune_hyperparameters(data: dict) -> dict:
     import pyarrow.fs
     from airflow.exceptions import AirflowException
     from include.config.tune_config import (
-        MINIO_CONFIG,
+        get_filesystem,
         TRAINING_CONFIG,
         TUNE_CONFIG,
         TUNE_SEARCH_SPACE,
@@ -91,7 +91,7 @@ def tune_hyperparameters(data: dict) -> dict:
         )
 
         # MinIO configuration
-        fs = pyarrow.fs.S3FileSystem(**MINIO_CONFIG)
+        fs = get_filesystem()
 
         run_config = RunConfig(
             storage_filesystem=fs,

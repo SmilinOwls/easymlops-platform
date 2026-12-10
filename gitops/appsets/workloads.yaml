@@ -21,6 +21,8 @@ spec:
                 - { app: db-bootstrap, path: gitops/apps/db-bootstrap/overlays/ENV, namespace: db-bootstrap }
                 - { app: airflow-support, path: gitops/apps/airflow-support/overlays/ENV, namespace: airflow }
                 - { app: feast, path: gitops/apps/feast/overlays/ENV, namespace: feast }
+                - { app: mlflow, path: gitops/apps/mlflow/overlays/ENV, namespace: mlflow }
+                - { app: ray, path: gitops/apps/ray/overlays/ENV, namespace: ray }
   template:
     metadata:
       name: '{{.app}}-{{.metadata.labels.env}}'

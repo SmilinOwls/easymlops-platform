@@ -53,3 +53,35 @@ spec:
   ingress:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink-operator } }
+---
+# MLflow (ns mlflow): Ray ghi run/metrics/model, Airflow đăng ký model, Serving (Giai đoạn 6) nạp model
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-mlflow-clients, namespace: mlflow }
+spec:
+  podSelector: { matchLabels: { app: mlflow } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - { key: kubernetes.io/metadata.name, operator: In, values: [ray, airflow, serving] }
+      ports:
+        - { port: 5000, protocol: TCP }
+---
+# Ray (ns ray): Airflow gửi job qua dashboard 8265; Serving dùng client 10001 (Giai đoạn 6)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-ray-clients, namespace: ray }
+spec:
+  podSelector: { matchLabels: { ray.io/node-type: head } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - { key: kubernetes.io/metadata.name, operator: In, values: [airflow, serving] }
+      ports:
+        - { port: 8265, protocol: TCP }
+        - { port: 10001, protocol: TCP }
+

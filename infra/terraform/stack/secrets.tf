@@ -27,6 +27,7 @@ locals {
     "airflow-fernet-key",
     "airflow-webserver-secret-key",
     "redis-incluster-password",
+    "mlflow-backend-uri",
   ]
 
   kv_secret_values = {
@@ -36,6 +37,7 @@ locals {
     "airflow-fernet-key"           = replace(replace(base64encode(random_password.fernet.result), "+", "-"), "/", "_")
     "airflow-webserver-secret-key" = random_password.airflow_webserver.result
     "redis-incluster-password"     = random_password.redis_incluster.result
+    "mlflow-backend-uri"           = "postgresql://mlflow:${local.pg_pw["mlflow"]}@${local.pg_host}:5432/mlflow?sslmode=require"
   }
 }
 

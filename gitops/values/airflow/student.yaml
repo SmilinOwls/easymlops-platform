@@ -1,7 +1,7 @@
 images:
   airflow:
     repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
-    tag: 08a34a66b69dfcf2610a8ee1eae400e1352d7122
+    tag: 51beeaa10e688abe2d84f4be291ca80bf8c8433a
 
 # Cụm student gồm 2 node B2ms (mỗi node 8GiB); Airflow được ghim vào node apps.
 # Giữ concurrency của KubernetesExecutor thấp để task pod không dùng hết RAM node.
@@ -40,3 +40,10 @@ env:
   - { name: AIRFLOW_VAR_ADLS_ACCOUNT_URL, value: "https://easymlopsstudent8v9tw.dfs.core.windows.net" }
   - { name: AIRFLOW_VAR_DATA_LAKE_CONTAINER, value: validated-events }
   - { name: AIRFLOW_VAR_MAX_RECORDS_PER_RUN, value: "50000" } # Không truyền payload lớn qua XCom.
+  # --- Giai đoạn 5: huấn luyện qua Ray ---
+  - { name: RAY_RUNTIME_PIP, value: "false" }      # image Ray đã cài sẵn thư viện
+  - { name: RAY_TASK_NUM_CPUS, value: "1" }        # job Airflow gửi lên Ray xin 1 CPU
+  - { name: AIRFLOW_VAR_TRAINING_ROW_LIMIT, value: "20000" }   # dữ liệu đi qua XCom/tham số job: giữ nhỏ
+  - { name: MLFLOW_TRACKING_URI, value: "http://mlflow.mlflow.svc:5000" }
+  - name: AIRFLOW_CONN_RAY_CONN
+    value: '{"conn_type": "ray", "host": "ray-head-svc.ray.svc", "port": 8265, "extra": {"address": "http://ray-head-svc.ray.svc:8265"}}'

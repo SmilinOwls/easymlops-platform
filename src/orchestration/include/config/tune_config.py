@@ -20,28 +20,35 @@ def _float(name: str, default: float) -> float:
     return float(os.getenv(name, default))
 
 
+# Pip lúc chạy tải lại cả bộ thư viện cho MỖI job. Image Ray (images/ray) đã cài sẵn nên trên AKS
+# đặt RAY_RUNTIME_PIP=false (biến này được đọc trong tiến trình Airflow, lúc parse DAG).
+_RAY_PIP = [
+    "ray[train,tune]==2.40.0",
+    "xgboost_ray==0.1.19",
+    "xgboost==2.0.3",
+    "pandas==1.3.0",
+    "astro-provider-ray==0.3.0",
+    "boto3>=1.34.90",
+    "pyOpenSSL==23.2.0",
+    "cryptography==41.0.7",
+    "urllib3<2.0.0",
+    "tensorboardX==2.6.2",
+    "pyarrow",
+    "optuna==4.1.0",
+    "mlflow==2.19.0",
+    "loguru",
+]
+
+_RUNTIME_ENV = {
+    "working_dir": str(FOLDER_PATH),
+    "py_modules": [str(DAGS_PATH)],
+}
+if os.getenv("RAY_RUNTIME_PIP", "true").lower() == "true":
+    _RUNTIME_ENV["pip"] = _RAY_PIP
+
 RAY_TASK_CONFIG = {
     "conn_id": CONN_ID,
-    "runtime_env": {
-        "working_dir": str(FOLDER_PATH),
-        "py_modules": [str(DAGS_PATH)],
-        "pip": [
-            "ray[train,tune]==2.40.0",
-            "xgboost_ray==0.1.19",
-            "xgboost==2.0.3",
-            "pandas==1.3.0",
-            "astro-provider-ray==0.3.0",
-            "boto3>=1.34.90",
-            "pyOpenSSL==23.2.0",
-            "cryptography==41.0.7",
-            "urllib3<2.0.0",
-            "tensorboardX==2.6.2",
-            "pyarrow",
-            "optuna==4.1.0",
-            "mlflow==2.19.0",
-            "loguru",
-        ],
-    },
+    "runtime_env": _RUNTIME_ENV,
     "num_cpus": _int("RAY_TASK_NUM_CPUS", 10),
     "poll_interval": 5,
     "xcom_task_key": "dashboard",
@@ -54,6 +61,24 @@ MINIO_CONFIG = {
     "secret_key": os.getenv("MINIO_SECRET_KEY", "minioadmin"),
     "allow_bucket_creation": True,
 }
+
+
+def get_filesystem():
+    """Filesystem cho Ray Train/Tune (checkpoint). STORAGE_BACKEND=adls dùng Workload Identity qua adlfs;
+    mặc định s3 (MinIO, chạy docker compose). Đường dẫn dạng "<container>/<prefix>" như `model_path`."""
+    if os.getenv("STORAGE_BACKEND", "s3").lower() == "adls":
+        import adlfs
+        import pyarrow.fs as pafs
+        from azure.identity.aio import DefaultAzureCredential  # adlfs dùng client async
+
+        fs = adlfs.AzureBlobFileSystem(
+            account_name=os.environ["ADLS_ACCOUNT"], credential=DefaultAzureCredential()
+        )
+        return pafs.PyFileSystem(pafs.FSSpecHandler(fs))
+    import pyarrow.fs as pafs
+
+    return pafs.S3FileSystem(**MINIO_CONFIG)
+
 
 # Training Configuration (mặc định giữ nguyên giá trị demo; production đặt qua env)
 TRAINING_CONFIG = {

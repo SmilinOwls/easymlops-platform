@@ -1,0 +1,50 @@
+# MLflow tracking server + model registry.
+#  - backend store: Postgres (database mlflow, role mlflow), URI đọc từ file mount CSI (không qua biến môi trường)
+#  - artifacts: --serve-artifacts proxy qua server, server ghi ADLS bằng Workload Identity;
+#    client (Ray, Airflow, Serving) chỉ cần http://mlflow.mlflow.svc:5000, không cần quyền storage.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mlflow, namespace: mlflow }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: mlflow } }
+  template:
+    metadata:
+      labels: { app: mlflow, azure.workload.identity/use: "true" }
+    spec:
+      serviceAccountName: mlflow
+      nodeSelector: { pool: apps }
+      containers:
+        - name: mlflow
+          image: mlflow-image
+          command: ["sh", "-c"]
+          args:
+            - >-
+              exec mlflow server --host 0.0.0.0 --port 5000
+              --backend-store-uri "$(cat /mnt/secrets/mlflow-backend-uri)"
+              --serve-artifacts --artifacts-destination "$ARTIFACTS_DESTINATION"
+              --workers 1 --gunicorn-opts "--timeout 120"
+          envFrom:
+            - configMapRef: { name: mlflow-config }
+          ports: [{ containerPort: 5000 }]
+          readinessProbe: { httpGet: { path: /health, port: 5000 }, initialDelaySeconds: 15, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: 5000 }, initialDelaySeconds: 60, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+          volumeMounts:
+            - { name: secrets, mountPath: /mnt/secrets, readOnly: true }
+      volumes:
+        - name: secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: { secretProviderClass: mlflow }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mlflow, namespace: mlflow }
+spec:
+  selector: { app: mlflow }
+  ports: [{ port: 5000, targetPort: 5000 }]

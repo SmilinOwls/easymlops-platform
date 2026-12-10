@@ -3,6 +3,7 @@ from typing import Dict, List
 import jinja2
 import numpy as np
 from airflow.decorators import task
+from airflow.models import Variable
 from airflow.exceptions import AirflowException
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 from include.common.scripts.sql_utils import load_sql_template
@@ -31,7 +32,9 @@ def load_training_data() -> Dict[str, List[Dict]]:
         # Load and render SQL template
         logger.debug(f"Rendering SQL template with feature columns: {FEATURE_COLUMNS}")
         template = jinja2.Template(load_sql_template("queries/load_training_data.sql"))
-        query = template.render(feature_columns=FEATURE_COLUMNS)
+        # XCom/Ray job nhận toàn bộ dữ liệu qua tham số: đặt Variable TRAINING_ROW_LIMIT khi dữ liệu lớn (0 = không giới hạn)
+        row_limit = int(Variable.get("TRAINING_ROW_LIMIT", default_var="0"))
+        query = template.render(feature_columns=FEATURE_COLUMNS, row_limit=row_limit)
         logger.debug(f"Generated SQL query: {query}")
 
         df = postgres_hook.get_pandas_df(query)

@@ -1,0 +1,61 @@
+# KubeRay RayCluster dùng cho tune + train (Airflow gửi job qua Ray Jobs API, dashboard :8265).
+# Image đã cài sẵn thư viện nên DAG đặt RAY_RUNTIME_PIP=false (không pip install mỗi lần chạy).
+# Service của head do KubeRay tạo: ray-head-svc.ray.svc (8265 dashboard, 10001 client, 6379 GCS).
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata: { name: ray, namespace: ray }
+spec:
+  rayVersion: "2.40.0"
+  enableInTreeAutoscaling: false
+  headGroupSpec:
+    rayStartParams:
+      dashboard-host: "0.0.0.0"
+      num-cpus: "0"            # head không chạy task khi có worker (student ghi đè)
+    template:
+      metadata:
+        labels: { azure.workload.identity/use: "true" }
+      spec:
+        serviceAccountName: ray
+        nodeSelector: { pool: apps }
+        containers:
+          - name: ray-head
+            image: ray-image
+            envFrom:
+              - configMapRef: { name: ray-config }
+            ports:
+              - { containerPort: 6379, name: gcs }
+              - { containerPort: 8265, name: dashboard }
+              - { containerPort: 10001, name: client }
+            resources:
+              requests: { cpu: "1", memory: 2Gi }
+              limits: { memory: 4Gi }
+            volumeMounts:
+              - { name: dshm, mountPath: /dev/shm }
+        volumes:
+          - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+  workerGroupSpecs:
+    - groupName: workers
+      replicas: 1
+      minReplicas: 0
+      maxReplicas: 4
+      rayStartParams: {}
+      template:
+        metadata:
+          labels: { azure.workload.identity/use: "true" }
+        spec:
+          serviceAccountName: ray
+          nodeSelector: { pool: ml }
+          tolerations:
+            - { key: workload, operator: Equal, value: ml, effect: NoSchedule }
+          containers:
+            - name: ray-worker
+              image: ray-image
+              envFrom:
+                - configMapRef: { name: ray-config }
+              resources:
+                requests: { cpu: "2", memory: 4Gi }
+                limits: { memory: 6Gi }
+              volumeMounts:
+                - { name: dshm, mountPath: /dev/shm }
+          volumes:
+            - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }

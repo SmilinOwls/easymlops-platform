@@ -14,7 +14,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
     import pyarrow.fs
     from airflow.exceptions import AirflowException
     from include.config.tune_config import (
-        MINIO_CONFIG,
+        get_filesystem,
         MODEL_ALIAS,
         MODEL_NAME,
         MODEL_PROMOTION,
@@ -59,7 +59,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
         df = pd.DataFrame(data["data"])
         dataset = ray.data.from_pandas(df)
 
-        fs = pyarrow.fs.S3FileSystem(**MINIO_CONFIG)
+        fs = get_filesystem()
 
         experiment = mlflow.set_experiment(experiment_name)
         mlflow_run = mlflow.start_run(experiment_id=experiment.experiment_id)
@@ -105,7 +105,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
         try:
             checkpoint = result.checkpoint
             logger.info(f"Loading model from checkpoint at: {checkpoint.path}")
-            fs = pyarrow.fs.S3FileSystem(**MINIO_CONFIG)
+            fs = get_filesystem()
             with fs.open_input_stream(f"{checkpoint.path}/model.ubj") as f:
                 model_bytes = f.read()
 

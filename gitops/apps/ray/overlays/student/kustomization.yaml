@@ -1,0 +1,35 @@
+# Student: KHÔNG có worker. Head tự chạy task (num-cpus 2) và được đặt trên node data,
+# nên chỉ lên được khi đã tạm dừng Flink (xem PHASE5.md, mục "Ngân sách tài nguyên").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+images:
+  - name: ray-image
+    newName: easymlopsstudent8v9tw.azurecr.io/easymlops/ray
+    newTag: 51beeaa10e688abe2d84f4be291ca80bf8c8433a
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: ray-config
+    namespace: ray
+    behavior: merge
+    literals:
+      - ADLS_ACCOUNT=https://easymlopsstudent8v9tw.dfs.core.windows.net
+      - TRAIN_NUM_WORKERS=1
+      - TRAIN_CPUS_PER_WORKER=1
+      - TRAIN_NUM_BOOST_ROUND=5
+      - TUNE_NUM_TRIALS=2
+      - TUNE_MAX_EPOCHS=1
+      - XGB_MAX_DEPTH=3
+patches:
+  - target: { kind: ServiceAccount, name: ray }
+    patch: |-
+      - { op: replace, path: /metadata/annotations/azure.workload.identity~1client-id, value: "e18ff4dd-52c4-43b0-ab8c-d0cf1f7d6e46" }
+  - target: { kind: RayCluster, name: ray }
+    patch: |-
+      - { op: replace, path: /spec/workerGroupSpecs, value: [] }
+      - { op: replace, path: /spec/headGroupSpec/rayStartParams/num-cpus, value: "2" }
+      - { op: add, path: /spec/headGroupSpec/rayStartParams/object-store-memory, value: "268435456" }
+      - { op: replace, path: /spec/headGroupSpec/template/spec/nodeSelector, value: { pool: data } }
+      - { op: add, path: /spec/headGroupSpec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }
+      - { op: replace, path: /spec/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: "1", memory: 2Gi }, limits: { memory: 3Gi } } }
+      - { op: replace, path: /spec/headGroupSpec/template/spec/volumes/0/emptyDir/sizeLimit, value: 512Mi }

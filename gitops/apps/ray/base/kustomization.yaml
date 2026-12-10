@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [serviceaccount.yaml, raycluster.yaml]
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: ray-config
+    namespace: ray
+    literals:
+      # Các biến này được đọc BÊN TRONG tiến trình Ray (include/config/tune_config.py chạy trên worker)
+      - STORAGE_BACKEND=adls
+      - ADLS_ACCOUNT=CHANGE_ME_STORAGE
+      - MLFLOW_TRACKING_URI=http://mlflow.mlflow.svc:5000
+      - TRAIN_NUM_WORKERS=3
+      - TRAIN_CPUS_PER_WORKER=2
+      - TRAIN_NUM_BOOST_ROUND=50
+      - TUNE_NUM_TRIALS=8
+      - TUNE_MAX_EPOCHS=4
+      - TUNE_GRACE_PERIOD=1
+      - XGB_MAX_DEPTH=6
+      - PROMOTION_METRIC=train-auc
+      - PROMOTION_MIN_VALUE=0.5
