@@ -29,7 +29,7 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/resources
         value:
-          requests: { cpu: 400m, memory: 1Gi }
+          requests: { cpu: 200m, memory: 1Gi }
           limits: { cpu: "1", memory: 1536Mi }
 
   - target: { kind: ServiceAccount, name: kv-sync }

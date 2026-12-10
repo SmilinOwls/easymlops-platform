@@ -47,7 +47,8 @@ spec:
       - { id: 0, type: persistent-claim, size: 20Gi, class: managed-csi, deleteClaim: true }
   # Một broker KRaft chạy trên node data 8GiB, giới hạn heap JVM ở 512Mi.
   resources:
-    requests: { cpu: 500m, memory: 1Gi }
+    # request thấp (scheduler chỉ xét request); limit cao để broker vẫn bùng CPU khi cần. Đo thực tế: kubectl top pod -n kafka
+    requests: { cpu: 150m, memory: 1Gi }
     limits: { cpu: "1500m", memory: 1280Mi }
   jvmOptions: { "-Xms": 384m, "-Xmx": 512m }
   template:
