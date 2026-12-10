@@ -110,6 +110,7 @@ def tune_hyperparameters(data: dict) -> dict:
     from airflow.exceptions import AirflowException
     from include.config.tune_config import TUNE_CONFIG, TUNE_SEARCH_SPACE
 
+    import ray
     from ray import tune
     from ray.tune.schedulers import ASHAScheduler
     from ray.tune.search.optuna import OptunaSearch
