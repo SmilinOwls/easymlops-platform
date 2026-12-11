@@ -1,16 +1,50 @@
 name: images
+
 on:
   workflow_dispatch:
     inputs:
       env:
         description: Environment
         type: choice
+        required: true
         default: student
-        options: [student, prod, test]
-  push: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**", "src/orchestration/**", "src/feature_stores/**"] }
-  pull_request: { branches: [main, prod, test], paths: ["images/**", "src/streaming/**", "src/orchestration/**", "src/feature_stores/**"] }
+        options: [student, test, prod]
+      image:
+        description: Image to build (all builds every image)
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - producer
+          - kafka-connect
+          - flink-jobs
+          - airflow
+          - feast
+          - mlflow
+          - ray
 
-permissions: { id-token: write, contents: read }
+  push:
+    branches: [main, prod, test]
+    paths:
+      - "images/**"
+      - "src/producer/**"
+      - "src/streaming/**"
+      - "src/orchestration/**"
+      - "src/feature_stores/**"
+
+  pull_request:
+    branches: [main, prod, test]
+    paths:
+      - "images/**"
+      - "src/producer/**"
+      - "src/streaming/**"
+      - "src/orchestration/**"
+      - "src/feature_stores/**"
+
+permissions:
+  id-token: write
+  contents: read
 
 env:
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -20,73 +54,214 @@ env:
   ARM_USE_AZUREAD: true
 
 jobs:
-  build:
+  detect:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - { image: producer,      dockerfile: images/producer/Dockerfile,      context: src/producer }
-          - { image: kafka-connect, dockerfile: images/kafka-connect/Dockerfile, context: images/kafka-connect }
-          - { image: flink-jobs,    dockerfile: images/flink/Dockerfile,         context: . }
-          - { image: airflow,       dockerfile: images/airflow/Dockerfile,       context: src/orchestration }
-          - { image: feast,         dockerfile: images/feast/Dockerfile,         context: src/feature_stores }
-          - { image: mlflow,        dockerfile: images/mlflow/Dockerfile,        context: images/mlflow }
-          - { image: ray,           dockerfile: images/ray/Dockerfile,           context: images/ray }
-    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      has_changes: ${{ steps.matrix.outputs.has_changes }}
+      promote_matrix: ${{ steps.matrix.outputs.promote_matrix }}
+      has_promotable_images: ${{ steps.matrix.outputs.has_promotable_images }}
+
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Detect selected images
+        id: matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_IMAGE: ${{ inputs.image }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          declare -A selected=(
+            [producer]=false
+            [kafka-connect]=false
+            [flink-jobs]=false
+            [airflow]=false
+            [feast]=false
+            [mlflow]=false
+            [ray]=false
+          )
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$INPUT_IMAGE" == "all" ]]; then
+              for image in "${!selected[@]}"; do
+                selected[$image]=true
+              done
+            else
+              selected[$INPUT_IMAGE]=true
+            fi
+          else
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              changed_files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            elif [[ "$BASE_SHA" =~ ^0+$ ]]; then
+              changed_files=$(git diff-tree --no-commit-id --name-only -r "$HEAD_SHA")
+            else
+              changed_files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            fi
+
+            while IFS= read -r file; do
+              [[ -z "$file" ]] && continue
+              case "$file" in
+                images/producer/*|src/producer/*)
+                  selected[producer]=true ;;
+                images/kafka-connect/*|src/streaming/*)
+                  selected[kafka-connect]=true ;;
+                images/flink/*|src/streaming/*)
+                  selected[flink-jobs]=true ;;
+                images/airflow/*|src/orchestration/*)
+                  selected[airflow]=true ;;
+                images/feast/*|src/feature_stores/*)
+                  selected[feast]=true ;;
+                images/mlflow/*)
+                  selected[mlflow]=true ;;
+                images/ray/*)
+                  selected[ray]=true ;;
+              esac
+            done <<< "$changed_files"
+          fi
+
+          all_images='[
+            {"image":"producer","dockerfile":"images/producer/Dockerfile","context":"src/producer"},
+            {"image":"kafka-connect","dockerfile":"images/kafka-connect/Dockerfile","context":"images/kafka-connect"},
+            {"image":"flink-jobs","dockerfile":"images/flink/Dockerfile","context":"."},
+            {"image":"airflow","dockerfile":"images/airflow/Dockerfile","context":"src/orchestration"},
+            {"image":"feast","dockerfile":"images/feast/Dockerfile","context":"src/feature_stores"},
+            {"image":"mlflow","dockerfile":"images/mlflow/Dockerfile","context":"images/mlflow"},
+            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray"}
+          ]'
+
+          matrix=$(jq -cn \
+            --argjson all "$all_images" \
+            --arg producer "${selected[producer]}" \
+            --arg kafka "${selected[kafka-connect]}" \
+            --arg flink "${selected[flink-jobs]}" \
+            --arg airflow "${selected[airflow]}" \
+            --arg feast "${selected[feast]}" \
+            --arg mlflow "${selected[mlflow]}" \
+            --arg ray "${selected[ray]}" \
+            '$all | map(select(
+              (.image == "producer" and $producer == "true") or
+              (.image == "kafka-connect" and $kafka == "true") or
+              (.image == "flink-jobs" and $flink == "true") or
+              (.image == "airflow" and $airflow == "true") or
+              (.image == "feast" and $feast == "true") or
+              (.image == "mlflow" and $mlflow == "true") or
+              (.image == "ray" and $ray == "true")
+            )) | {include:.}'
+          )
+
+          promote_matrix=$(echo "$matrix" | jq -c '
+            {include: [.include[] | select(.image == "kafka-connect" or .image == "flink-jobs")]}
+          ')
+
+          count=$(echo "$matrix" | jq '.include | length')
+          promote_count=$(echo "$promote_matrix" | jq '.include | length')
+
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "has_changes=$([[ "$count" -gt 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "promote_matrix=$promote_matrix" >> "$GITHUB_OUTPUT"
+          echo "has_promotable_images=$([[ "$promote_count" -gt 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+          echo "Selected build matrix:"
+          echo "$matrix" | jq .
+          echo "Selected promotion matrix:"
+          echo "$promote_matrix" | jq .
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - run: docker build -f ${{ matrix.dockerfile }} -t local/${{ matrix.image }}:${{ github.sha }} ${{ matrix.context }}
-      # - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-      #   with:
-      #     image-ref: local/${{ matrix.image }}:${{ github.sha }}
-      #     severity: HIGH,CRITICAL
-      #     ignore-unfixed: true
-      #     exit-code: "1"
-      - if: inputs.env == 'student' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.ref_name == 'main'
+
+      - name: Build image
+        run: |
+          docker build \
+            -f "${{ matrix.dockerfile }}" \
+            -t local/${{ matrix.image }}:${{ github.sha }} \
+            "${{ matrix.context }}"
+
+      # PRs only validate the Docker build; they never push to ACR.
+      - name: Azure Login
+        if: |
+          (github.event_name == 'push' && github.ref_name == 'main') ||
+          (github.event_name == 'workflow_dispatch' && inputs.env == 'student')
         uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - if: inputs.env == 'student' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.ref_name == 'main'
+
+      - name: Push to Student ACR
+        if: |
+          (github.event_name == 'push' && github.ref_name == 'main') ||
+          (github.event_name == 'workflow_dispatch' && inputs.env == 'student')
         run: |
           az acr login --name ${{ secrets.ACR_NAME_STUDENT }}
           T=${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }}
-          docker tag local/${{ matrix.image }}:${{ github.sha }} $T && docker push $T
+          docker tag local/${{ matrix.image }}:${{ github.sha }} "$T"
+          docker push "$T"
 
   promote-test:
-    if: inputs.env == 'test' || (github.event_name == 'pull_request' && github.base_ref == 'test') || github.ref_name == 'test'
-    needs: build
+    if: |
+      needs.detect.outputs.has_promotable_images == 'true' &&
+      ((github.event_name == 'push' && github.ref_name == 'test') ||
+       (github.event_name == 'workflow_dispatch' && inputs.env == 'test'))
+    needs: [detect, build]
     runs-on: ubuntu-latest
     environment: test
     strategy:
-      matrix: { image: [kafka-connect, flink-jobs] }
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
+
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: |
+
+      - name: Import image from Student ACR
+        run: |
           az acr import --name ${{ secrets.ACR_NAME_TEST }} \
             --source ${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
             --image easymlops/${{ matrix.image }}:${{ github.sha }}
 
   promote-prod:
-    if: inputs.env == 'prod' || (github.event_name == 'pull_request' && github.base_ref == 'prod') || github.ref_name == 'prod'
-    needs: build
+    if: |
+      needs.detect.outputs.has_promotable_images == 'true' &&
+      ((github.event_name == 'push' && github.ref_name == 'prod') ||
+       (github.event_name == 'workflow_dispatch' && inputs.env == 'prod'))
+    needs: [detect, build]
     runs-on: ubuntu-latest
     environment: prod
     strategy:
-      matrix: { image: [kafka-connect, flink-jobs] }
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
+
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: |
+
+      - name: Import image from Test ACR
+        run: |
           az acr import --name ${{ secrets.ACR_NAME_PROD }} \
             --source ${{ secrets.ACR_NAME_TEST }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
             --image easymlops/${{ matrix.image }}:${{ github.sha }}
