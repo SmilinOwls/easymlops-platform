@@ -43,8 +43,11 @@ on:
       - "src/feature_stores/**"
 
 permissions:
-  id-token: write
   contents: read
+
+concurrency:
+  group: images-${{ github.workflow }}-${{ github.ref }}-${{ inputs.env || 'auto' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -56,6 +59,7 @@ env:
 jobs:
   detect:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       has_changes: ${{ steps.matrix.outputs.has_changes }}
@@ -176,10 +180,15 @@ jobs:
     needs: detect
     if: needs.detect.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
 
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.detect.outputs.matrix) }}
 
     steps:
@@ -187,12 +196,22 @@ jobs:
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
-      - name: Build image
+      - name: Build image with GitHub Actions cache
+        env:
+          IMAGE_NAME: ${{ matrix.image }}
+          DOCKERFILE: ${{ matrix.dockerfile }}
+          BUILD_CONTEXT: ${{ matrix.context }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build \
-            -f "${{ matrix.dockerfile }}" \
-            -t local/${{ matrix.image }}:${{ github.sha }} \
-            "${{ matrix.context }}"
+          set -euo pipefail
+
+          docker buildx build \
+            --file "$DOCKERFILE" \
+            --tag "local/$IMAGE_NAME:$IMAGE_TAG" \
+            --cache-from "type=gha,scope=$IMAGE_NAME" \
+            --cache-to "type=gha,mode=max,scope=$IMAGE_NAME" \
+            --load \
+            "$BUILD_CONTEXT"
 
       # PRs only validate the Docker build; they never push to ACR.
       - name: Azure Login
@@ -209,11 +228,15 @@ jobs:
         if: |
           (github.event_name == 'push' && github.ref_name == 'main') ||
           (github.event_name == 'workflow_dispatch' && inputs.env == 'student')
+        env:
+          ACR_NAME: ${{ secrets.ACR_NAME_STUDENT }}
+          IMAGE_NAME: ${{ matrix.image }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          az acr login --name ${{ secrets.ACR_NAME_STUDENT }}
-          T=${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }}
-          docker tag local/${{ matrix.image }}:${{ github.sha }} "$T"
-          docker push "$T"
+          set -euo pipefail
+          az acr login --name "$ACR_NAME"
+          docker tag "local/$IMAGE_NAME:$IMAGE_TAG" "$ACR_NAME.azurecr.io/easymlops/$IMAGE_NAME:$IMAGE_TAG"
+          docker push "$ACR_NAME.azurecr.io/easymlops/$IMAGE_NAME:$IMAGE_TAG"
 
   promote-test:
     if: |
@@ -222,9 +245,14 @@ jobs:
        (github.event_name == 'workflow_dispatch' && inputs.env == 'test'))
     needs: [detect, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
     environment: test
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
 
     steps:
@@ -234,11 +262,46 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Import image from Student ACR
+      - name: Validate source and promote immutable digest to Test ACR
+        env:
+          SOURCE_ACR: ${{ secrets.ACR_NAME_STUDENT }}
+          TARGET_ACR: ${{ secrets.ACR_NAME_TEST }}
+          IMAGE_NAME: ${{ matrix.image }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          az acr import --name ${{ secrets.ACR_NAME_TEST }} \
-            --source ${{ secrets.ACR_NAME_STUDENT }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
-            --image easymlops/${{ matrix.image }}:${{ github.sha }}
+          set -euo pipefail
+
+          IMAGE_REPOSITORY="easymlops/$IMAGE_NAME"
+          IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
+
+          echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
+          SOURCE_DIGEST=$(az acr repository show \
+            --name "$SOURCE_ACR" \
+            --image "$IMAGE_REFERENCE" \
+            --query digest -o tsv)
+
+          if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Source image not found or returned an invalid digest: $IMAGE_REFERENCE"
+            exit 1
+          fi
+
+          echo "Promoting immutable source digest: $SOURCE_DIGEST"
+          az acr import --name "$TARGET_ACR" \
+            --source "$SOURCE_ACR.azurecr.io/$IMAGE_REPOSITORY@$SOURCE_DIGEST" \
+            --image "$IMAGE_REFERENCE" \
+            --force
+
+          TARGET_DIGEST=$(az acr repository show \
+            --name "$TARGET_ACR" \
+            --image "$IMAGE_REFERENCE" \
+            --query digest -o tsv)
+
+          if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
+            echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
+            exit 1
+          fi
+
+          echo "Promotion verified: $IMAGE_REFERENCE -> $TARGET_DIGEST"
 
   promote-prod:
     if: |
@@ -247,9 +310,14 @@ jobs:
        (github.event_name == 'workflow_dispatch' && inputs.env == 'prod'))
     needs: [detect, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
     environment: prod
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
 
     steps:
@@ -259,8 +327,43 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Import image from Test ACR
+      - name: Validate source and promote immutable digest to Prod ACR
+        env:
+          SOURCE_ACR: ${{ secrets.ACR_NAME_TEST }}
+          TARGET_ACR: ${{ secrets.ACR_NAME_PROD }}
+          IMAGE_NAME: ${{ matrix.image }}
+          IMAGE_TAG: ${{ github.sha }}
         run: |
-          az acr import --name ${{ secrets.ACR_NAME_PROD }} \
-            --source ${{ secrets.ACR_NAME_TEST }}.azurecr.io/easymlops/${{ matrix.image }}:${{ github.sha }} \
-            --image easymlops/${{ matrix.image }}:${{ github.sha }}
+          set -euo pipefail
+
+          IMAGE_REPOSITORY="easymlops/$IMAGE_NAME"
+          IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
+
+          echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
+          SOURCE_DIGEST=$(az acr repository show \
+            --name "$SOURCE_ACR" \
+            --image "$IMAGE_REFERENCE" \
+            --query digest -o tsv)
+
+          if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Source image not found or returned an invalid digest: $IMAGE_REFERENCE"
+            exit 1
+          fi
+
+          echo "Promoting immutable source digest: $SOURCE_DIGEST"
+          az acr import --name "$TARGET_ACR" \
+            --source "$SOURCE_ACR.azurecr.io/$IMAGE_REPOSITORY@$SOURCE_DIGEST" \
+            --image "$IMAGE_REFERENCE" \
+            --force
+
+          TARGET_DIGEST=$(az acr repository show \
+            --name "$TARGET_ACR" \
+            --image "$IMAGE_REFERENCE" \
+            --query digest -o tsv)
+
+          if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
+            echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
+            exit 1
+          fi
+
+          echo "Promotion verified: $IMAGE_REFERENCE -> $TARGET_DIGEST"
