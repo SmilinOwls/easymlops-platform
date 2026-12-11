@@ -49,7 +49,10 @@ if os.getenv("RAY_RUNTIME_PIP", "true").lower() == "true":
 RAY_TASK_CONFIG = {
     "conn_id": CONN_ID,
     "runtime_env": _RUNTIME_ENV,
-    "num_cpus": _int("RAY_TASK_NUM_CPUS", 10),
+    # This is the CPU request for the Ray job submitted by the Airflow provider.
+    # Keep it small on the 4-CPU student Ray head; the Tune trial and Train workers
+    # reserve their own resources separately.
+    "num_cpus": _int("RAY_TASK_NUM_CPUS", 1),
     "poll_interval": 5,
     "xcom_task_key": "dashboard",
 }
