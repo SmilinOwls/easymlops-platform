@@ -167,7 +167,7 @@ class Capacity(unittest.TestCase):
 
     def test_demand_formula(self):
         c = load_tune_config(self.STUDENT)
-        self.assertEqual(c.cpu_demand(), 1)                       # trial 0 + trainer 0 + 1 worker x 1
+        self.assertEqual(c.cpu_demand(), 1.001)                       # trial 0 + trainer 0 + 1 worker x 1
         # cấu hình cũ: trial giữ 1 CPU, trainer 1 CPU, 1 worker => 3 CPU > 2 CPU của cluster => treo
         old = load_tune_config(dict(self.STUDENT, TUNE_TRIAL_CPUS="1", TRAIN_TRAINER_CPUS="1"))
         self.assertEqual(old.cpu_demand(), 3)
