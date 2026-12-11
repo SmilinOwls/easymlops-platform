@@ -12,7 +12,7 @@ COPY ./data/sample.parquet /app/data/sample.parquet
 # Install dependencies
 RUN pip3 install kafka-python==2.0.2
 RUN pip3 install pandas==1.3.0
-RUN pip3 install pyarrow==8.0.0
+RUN pip3 install pyarrow==11.0.0
 RUN pip3 install python-schema-registry-client==2.4.1
 RUN pip3 install pymongo==3.8.0
 RUN pip3 install python-dotenv

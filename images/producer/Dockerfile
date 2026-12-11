@@ -4,7 +4,7 @@ FROM python:3.9-slim-bookworm
 WORKDIR /app
 # numpy phải ghim <2: pandas 1.3.0 build với numpy 1.x. Không cần python-schema-registry-client
 # (import lười, chỉ khi SCHEMA_REGISTRY_ENABLED=true).
-RUN pip install --no-cache-dir numpy==1.24.4 pandas==1.3.0 pyarrow==8.0.0 kafka-python==2.0.2 python-dotenv
+RUN pip install --no-cache-dir numpy==1.24.4 pandas==1.3.0 pyarrow==11.0.0 kafka-python==2.0.2 python-dotenv
 
 RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin app
 COPY --chown=app:app produce.py /app/produce.py

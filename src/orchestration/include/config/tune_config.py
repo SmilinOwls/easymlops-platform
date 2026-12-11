@@ -25,7 +25,7 @@ def _float(name: str, default: float) -> float:
 _RAY_PIP = [
     "ray[train,tune]==2.40.0",
     "xgboost_ray==0.1.19",
-    "xgboost==2.0.3",
+    "xgboost==2.1.3",
     "pandas==1.3.0",
     "astro-provider-ray==0.3.0",
     "boto3>=1.34.90",
