@@ -138,6 +138,7 @@ DEFAULT_ARGS = {
 TUNE_CONFIG = {
     "model_path": "model-checkpoints/hyperparameter-tuning/xgb_model",
     "num_trials": _int("TUNE_NUM_TRIALS", 1),  # Number of trials for hyperparameter search
+    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT_TRIALS", 1),
     "max_epochs": _int("TUNE_MAX_EPOCHS", 1),  # Maximum epochs per trial
     "grace_period": _int("TUNE_GRACE_PERIOD", 1),  # Minimum epochs before pruning
     "mlflow_tracking_uri": os.getenv(
