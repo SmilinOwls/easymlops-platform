@@ -13,7 +13,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install pandas PyYAML
+          python -m pip install pandas PyYAML jinja2
       - name: Run unit tests
         run: |
           for d in streaming dags feast producer training; do python -m unittest discover -s tests/$d -p 'test_*.py' -v; done
