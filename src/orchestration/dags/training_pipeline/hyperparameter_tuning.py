@@ -13,6 +13,7 @@ def tune_hyperparameters(data: dict) -> dict:
     import pyarrow.fs
     from airflow.exceptions import AirflowException
     from include.config.tune_config import (
+        check_cluster_capacity,
         get_filesystem,
         TRAINING_CONFIG,
         TUNE_CONFIG,
@@ -29,6 +30,8 @@ def tune_hyperparameters(data: dict) -> dict:
     from ray.tune.search.optuna import OptunaSearch
 
     try:
+        check_cluster_capacity(include_trial=True)  # lỗi sớm thay vì treo khi thiếu CPU
+
         # Set MLflow tracking URI
         mlflow.set_tracking_uri(TUNE_CONFIG["mlflow_tracking_uri"])
 
@@ -56,6 +59,7 @@ def tune_hyperparameters(data: dict) -> dict:
                     num_workers=TRAINING_CONFIG["num_workers"],
                     use_gpu=TRAINING_CONFIG["use_gpu"],
                     resources_per_worker=TRAINING_CONFIG["resources_per_worker"],
+                    trainer_resources={"CPU": TRAINING_CONFIG["trainer_cpus"]},
                 ),
                 label_column="is_purchased",
                 num_boost_round=TRAINING_CONFIG["num_boost_round"],
@@ -113,7 +117,8 @@ def tune_hyperparameters(data: dict) -> dict:
 
         # Run tuning with updated API
         tuner = tune.run(
-            train_xgboost,
+            tune.with_resources(train_xgboost, {"cpu": TUNE_CONFIG["trial_cpus"]}),
+            max_concurrent_trials=TUNE_CONFIG["max_concurrent_trials"] or None,
             storage_filesystem=fs,
             storage_path=TUNE_CONFIG["model_path"],
             name=experiment_name,

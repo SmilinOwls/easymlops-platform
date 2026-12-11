@@ -67,8 +67,13 @@ def get_filesystem():
     """Filesystem cho Ray Train/Tune (checkpoint). STORAGE_BACKEND=adls dùng Workload Identity qua adlfs;
     mặc định s3 (MinIO, chạy docker compose). Đường dẫn dạng "<container>/<prefix>" như `model_path`."""
     if os.getenv("STORAGE_BACKEND", "s3").lower() == "adls":
+        import logging
+
         import adlfs
         import pyarrow.fs as pafs
+
+        # SDK Azure log từng request ở mức INFO (hàng nghìn dòng khi Ray đồng bộ checkpoint)
+        logging.getLogger("azure").setLevel(logging.WARNING)
 
         # KHÔNG truyền đối tượng credential vào adlfs: Ray Tune/Train pickle filesystem để gửi sang các
         # actor, fsspec pickle lại bằng chính tham số khởi tạo, mà credential async (aiohttp, asyncio,
@@ -89,6 +94,8 @@ TRAINING_CONFIG = {
     "resources_per_worker": {"CPU": _int("TRAIN_CPUS_PER_WORKER", 2)},
     "use_gpu": False,
     "num_boost_round": _int("TRAIN_NUM_BOOST_ROUND", 1),
+    # CPU dành cho actor điều phối của Ray Train. Mặc định Ray giữ 1 CPU; đặt 0 để dành chỗ cho worker.
+    "trainer_cpus": _float("TRAIN_TRAINER_CPUS", 0),
 }
 
 # XGBoost Parameters
@@ -140,6 +147,10 @@ TUNE_CONFIG = {
     "num_trials": _int("TUNE_NUM_TRIALS", 1),  # Number of trials for hyperparameter search
     "max_epochs": _int("TUNE_MAX_EPOCHS", 1),  # Maximum epochs per trial
     "grace_period": _int("TUNE_GRACE_PERIOD", 1),  # Minimum epochs before pruning
+    # Mỗi trial là một hàm gọi XGBoostTrainer.fit() (Train lồng trong Tune). Mặc định Tune giữ 1 CPU cho trial
+    # trong lúc Train xin thêm CPU => dễ treo vì thiếu CPU. Trial chỉ điều phối nên không cần CPU.
+    "trial_cpus": _float("TUNE_TRIAL_CPUS", 0),
+    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT", 0),  # 0 = không giới hạn
     "mlflow_tracking_uri": os.getenv(
         "MLFLOW_TRACKING_URI", "http://mlflow_server:5000"
     ),
@@ -164,3 +175,31 @@ MODEL_PROMOTION = {
     "min_value": _float("PROMOTION_MIN_VALUE", 0.5),
 }
 MODEL_ALIAS = "current"
+
+
+def cpu_demand(include_trial: bool = True) -> float:
+    """Số CPU một trial cần CÙNG LÚC: trial (Tune) + actor điều phối (Train) + các worker (Train)."""
+    demand = TRAINING_CONFIG["trainer_cpus"]
+    demand += TRAINING_CONFIG["num_workers"] * TRAINING_CONFIG["resources_per_worker"]["CPU"]
+    if include_trial:
+        demand += TUNE_CONFIG["trial_cpus"]
+    return demand
+
+
+def check_cluster_capacity(include_trial: bool = True) -> None:
+    """Báo lỗi ngay thay vì treo hàng giờ khi cluster không đủ CPU cho một trial.
+
+    Train lồng trong Tune xin placement group sau khi trial đã giữ CPU của nó; thiếu CPU thì trial vẫn hiện
+    RUNNING mãi (Tune chỉ thấy "1.0/2 CPUs") mà không có lỗi nào.
+    """
+    import ray
+
+    total = float(ray.cluster_resources().get("CPU", 0))
+    need = cpu_demand(include_trial)
+    if need > total:
+        raise RuntimeError(
+            f"Một trial cần {need:g} CPU cùng lúc (trial {TUNE_CONFIG['trial_cpus'] if include_trial else 0:g} + "
+            f"trainer {TRAINING_CONFIG['trainer_cpus']:g} + {TRAINING_CONFIG['num_workers']} worker x "
+            f"{TRAINING_CONFIG['resources_per_worker']['CPU']:g}) nhưng cluster Ray chỉ có {total:g} CPU. "
+            "Giảm TRAIN_NUM_WORKERS/TRAIN_CPUS_PER_WORKER hoặc thêm worker cho cluster."
+        )

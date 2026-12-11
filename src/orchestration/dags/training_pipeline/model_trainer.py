@@ -14,6 +14,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
     import pyarrow.fs
     from airflow.exceptions import AirflowException
     from include.config.tune_config import (
+        check_cluster_capacity,
         get_filesystem,
         MODEL_ALIAS,
         MODEL_NAME,
@@ -34,6 +35,8 @@ def train_final_model(data: dict, best_params: dict) -> dict:
     logger = logger.bind(name=__name__)
 
     try:
+        check_cluster_capacity(include_trial=False)  # không có trial Tune bao ngoài
+
         mlflow.set_tracking_uri(TUNE_CONFIG["mlflow_tracking_uri"])
 
         experiment_name = f"xgb_final_model_{datetime.now().strftime('%Y%m%d%H%M%S')}"
@@ -89,6 +92,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
                 num_workers=TRAINING_CONFIG["num_workers"],
                 use_gpu=TRAINING_CONFIG["use_gpu"],
                 resources_per_worker=TRAINING_CONFIG["resources_per_worker"],
+                trainer_resources={"CPU": TRAINING_CONFIG["trainer_cpus"]},
             ),
             label_column="is_purchased",
             num_boost_round=TRAINING_CONFIG["num_boost_round"],

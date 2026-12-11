@@ -12,6 +12,9 @@ configMapGenerator:
       - MLFLOW_TRACKING_URI=http://mlflow.mlflow.svc:5000
       - TRAIN_NUM_WORKERS=3
       - TRAIN_CPUS_PER_WORKER=2
+      - TRAIN_TRAINER_CPUS=0          # actor điều phối của Ray Train không cần CPU
+      - TUNE_TRIAL_CPUS=0             # trial Tune chỉ điều phối; Train mới xin CPU cho worker
+      - TUNE_MAX_CONCURRENT=0         # 0 = không giới hạn
       - TRAIN_NUM_BOOST_ROUND=50
       - TUNE_NUM_TRIALS=8
       - TUNE_MAX_EPOCHS=4

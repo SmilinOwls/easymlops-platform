@@ -23,6 +23,20 @@ def _install_ray_stub():
     sys.modules["pendulum"] = types.SimpleNamespace(datetime=lambda *a, **k: ("dt", a))
 
 
+def install_modules(testcase, mods):
+    saved = {k: sys.modules.get(k) for k in mods}
+    sys.modules.update(mods)
+
+    def restore():
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+    testcase.addCleanup(restore)
+
+
 def load_tune_config(env=None):
     _install_ray_stub()
     old = dict(os.environ)
@@ -73,9 +87,8 @@ class TuneConfig(unittest.TestCase):
         pa.fs = pafs
         adlfs = types.ModuleType("adlfs")
         adlfs.AzureBlobFileSystem = lambda **kw: calls.setdefault("adlfs", kw) and ("adlfs", kw)
-        for n, m in {"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs, "azure": types.ModuleType("azure"),
-                     "azure.identity": types.ModuleType("azure.identity")}.items():
-            sys.modules[n] = m
+        install_modules(self, {"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs, "azure": types.ModuleType("azure"),
+                               "azure.identity": types.ModuleType("azure.identity")})
         c = load_tune_config()
         self.assertEqual(c.get_filesystem()[0], "s3")  # mặc định: MinIO
         os.environ.update({"STORAGE_BACKEND": "adls", "ADLS_ACCOUNT": "stacc"})
@@ -131,7 +144,7 @@ class PickleRegression(unittest.TestCase):
         adlfs.AzureBlobFileSystem = FsspecLike
         pa = types.ModuleType("pyarrow")
         pa.fs = pafs
-        sys.modules.update({"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs})
+        install_modules(self, {"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs})
         c = load_tune_config()
         os.environ.update({"STORAGE_BACKEND": "adls", "ADLS_ACCOUNT": "stacc"})
         try:
@@ -147,6 +160,55 @@ class PickleRegression(unittest.TestCase):
             pickle.dumps(Wrapped(FsspecLike(account_name="x", credential=Credential())))
 
 
+class Capacity(unittest.TestCase):
+    """Train lồng trong Tune: thiếu CPU thì trial treo vô hạn (lỗi 39 phút ở "1.0/2 CPUs")."""
+
+    STUDENT = {"TRAIN_NUM_WORKERS": "1", "TRAIN_CPUS_PER_WORKER": "1"}
+
+    def test_demand_formula(self):
+        c = load_tune_config(self.STUDENT)
+        self.assertEqual(c.cpu_demand(), 1)                       # trial 0 + trainer 0 + 1 worker x 1
+        # cấu hình cũ: trial giữ 1 CPU, trainer 1 CPU, 1 worker => 3 CPU > 2 CPU của cluster => treo
+        old = load_tune_config(dict(self.STUDENT, TUNE_TRIAL_CPUS="1", TRAIN_TRAINER_CPUS="1"))
+        self.assertEqual(old.cpu_demand(), 3)
+        self.assertEqual(old.cpu_demand(include_trial=False), 2)
+
+    def test_default_cluster_config_demand_is_documented(self):
+        c = load_tune_config()          # mặc định: 3 worker x 2 CPU
+        self.assertEqual(c.cpu_demand(), 6)
+
+    def test_guard_fails_fast_instead_of_hanging(self):
+        c = load_tune_config(dict(self.STUDENT, TUNE_TRIAL_CPUS="1", TRAIN_TRAINER_CPUS="1"))
+        sys.modules["ray"].cluster_resources = lambda: {"CPU": 2.0}
+        with self.assertRaises(RuntimeError) as e:
+            c.check_cluster_capacity()
+        self.assertIn("cần 3 CPU", str(e.exception))
+        self.assertIn("chỉ có 2 CPU", str(e.exception))
+
+    def test_guard_passes_with_fixed_defaults(self):
+        c = load_tune_config(self.STUDENT)
+        sys.modules["ray"].cluster_resources = lambda: {"CPU": 2.0}
+        c.check_cluster_capacity()                  # không ném lỗi
+        c.check_cluster_capacity(include_trial=False)
+
+    def test_azure_sdk_logging_is_quieted(self):
+        import logging
+        pafs = types.ModuleType("pyarrow.fs")
+        pafs.PyFileSystem = lambda h: h
+        pafs.FSSpecHandler = lambda fs: fs
+        adlfs = types.ModuleType("adlfs")
+        adlfs.AzureBlobFileSystem = FsspecLike
+        install_modules(self, {"pyarrow": types.SimpleNamespace(fs=pafs), "pyarrow.fs": pafs, "adlfs": adlfs})
+        c = load_tune_config()
+        logging.getLogger("azure").setLevel(logging.INFO)
+        os.environ.update({"STORAGE_BACKEND": "adls", "ADLS_ACCOUNT": "x"})
+        try:
+            c.get_filesystem()
+        finally:
+            os.environ.pop("STORAGE_BACKEND"); os.environ.pop("ADLS_ACCOUNT")
+        self.assertEqual(logging.getLogger("azure").level, logging.WARNING)
+
+
 class Sources(unittest.TestCase):
     def test_no_hardcoded_minio_in_training_dags(self):
         d = os.path.join(ORCH, "dags", "training_pipeline")
@@ -154,6 +216,16 @@ class Sources(unittest.TestCase):
             s = open(os.path.join(d, f)).read()
             self.assertNotIn("S3FileSystem(**MINIO_CONFIG)", s, f)
             self.assertIn("get_filesystem()", s, f)
+
+    def test_training_dags_release_cpu_for_nested_train(self):
+        d = os.path.join(ORCH, "dags", "training_pipeline")
+        tune_src = open(os.path.join(d, "hyperparameter_tuning.py")).read()
+        train_src = open(os.path.join(d, "model_trainer.py")).read()
+        self.assertIn("tune.with_resources(train_xgboost", tune_src)
+        self.assertIn("max_concurrent_trials=", tune_src)
+        for name, src in (("hyperparameter_tuning", tune_src), ("model_trainer", train_src)):
+            self.assertIn("trainer_resources=", src, name)
+            self.assertIn("check_cluster_capacity(", src, name)
 
     def test_model_trainer_has_no_deprecated_stage_api(self):
         s = open(os.path.join(ORCH, "dags", "training_pipeline", "model_trainer.py")).read()

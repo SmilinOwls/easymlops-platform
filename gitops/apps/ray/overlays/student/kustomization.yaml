@@ -18,6 +18,7 @@ configMapGenerator:
       - TRAIN_CPUS_PER_WORKER=1
       - TRAIN_NUM_BOOST_ROUND=5
       - TUNE_NUM_TRIALS=2
+      - TUNE_MAX_CONCURRENT=1         # cluster 2 CPU: chạy tuần tự từng trial
       - TUNE_MAX_EPOCHS=1
       - XGB_MAX_DEPTH=3
 patches:
@@ -31,5 +32,5 @@ patches:
       - { op: add, path: /spec/headGroupSpec/rayStartParams/object-store-memory, value: "268435456" }
       - { op: replace, path: /spec/headGroupSpec/template/spec/nodeSelector, value: { pool: data } }
       - { op: add, path: /spec/headGroupSpec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }
-      - { op: replace, path: /spec/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: "1", memory: 2Gi }, limits: { memory: 3Gi } } }
+      - { op: replace, path: /spec/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: 200m, memory: 2Gi }, limits: { memory: 3Gi } } }   # num-cpus (logic của Ray) độc lập với CPU request của K8s
       - { op: replace, path: /spec/headGroupSpec/template/spec/volumes/0/emptyDir/sizeLimit, value: 512Mi }
