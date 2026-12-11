@@ -1,5 +1,6 @@
-# Student: KHÔNG có worker. Head tự chạy task (num-cpus 2) và được đặt trên node data,
-# nên chỉ lên được khi đã tạm dừng Flink (xem PHASE5.md, mục "Ngân sách tài nguyên").
+# Student: Ray head chạy task trên node data. Cấp 4 logical CPU để đủ cho
+# JobSupervisor (1 CPU) + Tune trial (1 CPU) + Ray Train coordinator/worker (2 CPU).
+# Chỉ chạy 1 Tune trial đồng thời trên node nhỏ; các trial còn lại chạy tuần tự.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources: [../../base]
@@ -18,6 +19,7 @@ configMapGenerator:
       - TRAIN_CPUS_PER_WORKER=1
       - TRAIN_NUM_BOOST_ROUND=5
       - TUNE_NUM_TRIALS=2
+      - TUNE_MAX_CONCURRENT_TRIALS=1
       - TUNE_MAX_EPOCHS=1
       - XGB_MAX_DEPTH=3
 patches:
@@ -27,9 +29,9 @@ patches:
   - target: { kind: RayCluster, name: ray }
     patch: |-
       - { op: replace, path: /spec/workerGroupSpecs, value: [] }
-      - { op: replace, path: /spec/headGroupSpec/rayStartParams/num-cpus, value: "2" }
+      - { op: replace, path: /spec/headGroupSpec/rayStartParams/num-cpus, value: "4" }
       - { op: add, path: /spec/headGroupSpec/rayStartParams/object-store-memory, value: "268435456" }
       - { op: replace, path: /spec/headGroupSpec/template/spec/nodeSelector, value: { pool: data } }
       - { op: add, path: /spec/headGroupSpec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }
-      - { op: replace, path: /spec/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: "1", memory: 2Gi }, limits: { memory: 3Gi } } }
+      - { op: replace, path: /spec/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: "2", memory: 2Gi }, limits: { cpu: "4", memory: 3Gi } } }
       - { op: replace, path: /spec/headGroupSpec/template/spec/volumes/0/emptyDir/sizeLimit, value: 512Mi }
