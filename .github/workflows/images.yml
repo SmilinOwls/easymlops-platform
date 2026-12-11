@@ -178,7 +178,11 @@ jobs:
 
   build:
     needs: detect
-    if: needs.detect.outputs.has_changes == 'true'
+    if: |
+      needs.detect.outputs.has_changes == 'true' &&
+      (github.event_name == 'pull_request' ||
+       (github.event_name == 'push' && github.ref_name == 'main') ||
+       (github.event_name == 'workflow_dispatch' && inputs.env == 'student'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -243,7 +247,7 @@ jobs:
       needs.detect.outputs.has_promotable_images == 'true' &&
       ((github.event_name == 'push' && github.ref_name == 'test') ||
        (github.event_name == 'workflow_dispatch' && inputs.env == 'test'))
-    needs: [detect, build]
+    needs: [detect]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -308,7 +312,7 @@ jobs:
       needs.detect.outputs.has_promotable_images == 'true' &&
       ((github.event_name == 'push' && github.ref_name == 'prod') ||
        (github.event_name == 'workflow_dispatch' && inputs.env == 'prod'))
-    needs: [detect, build]
+    needs: [detect]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
