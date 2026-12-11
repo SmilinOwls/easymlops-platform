@@ -1,26 +1,16 @@
-FROM python:3.9-slim
+FROM rayproject/ray:2.40.0-py39
+
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /app && chown -R ray:users /app
+USER ray
 
 WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy requirements first to leverage Docker cache
 COPY requirements.txt .
-
-# Clean pip cache and install dependencies
-RUN pip cache purge && \
-    pip install --no-cache-dir -r requirements.txt
-
-# Copy application code
-COPY . .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --chown=ray:users . .
 
 ENV PYTHONPATH=/app
-ENV RAY_ADDRESS="ray://ray-head:10001"
-
+ENV MLFLOW_MODEL_ALIAS=current
 EXPOSE 8000
-
-# Run the FastAPI application
-CMD ["serve", "run", "main:entrypoint"]
