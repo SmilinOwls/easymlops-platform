@@ -150,7 +150,7 @@ TUNE_CONFIG = {
     # Mỗi trial là một hàm gọi XGBoostTrainer.fit() (Train lồng trong Tune). Mặc định Tune giữ 1 CPU cho trial
     # trong lúc Train xin thêm CPU => dễ treo vì thiếu CPU. Trial chỉ điều phối nên không cần CPU.
     "trial_cpus": _float("TUNE_TRIAL_CPUS", 0),
-    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT", 0),  # 0 = không giới hạn
+    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT", 0.001),  # 0 = không giới hạn
     "mlflow_tracking_uri": os.getenv(
         "MLFLOW_TRACKING_URI", "http://mlflow_server:5000"
     ),
@@ -178,11 +178,11 @@ MODEL_ALIAS = "current"
 
 
 def cpu_demand(include_trial: bool = True) -> float:
-    """Số CPU một trial cần CÙNG LÚC: trial (Tune) + actor điều phối (Train) + các worker (Train)."""
+    """CPU cần thiết cho một trial gồm Tune, Train coordinator và workers."""
     demand = TRAINING_CONFIG["trainer_cpus"]
     demand += TRAINING_CONFIG["num_workers"] * TRAINING_CONFIG["resources_per_worker"]["CPU"]
     if include_trial:
-        demand += TUNE_CONFIG["trial_cpus"]
+        demand += max(TUNE_CONFIG["trial_cpus"], 0.001)
     return demand
 
 
