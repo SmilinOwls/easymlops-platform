@@ -217,6 +217,13 @@ jobs:
             --load \
             "$BUILD_CONTEXT"
 
+      # - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      #   with:
+      #     image-ref: local/$IMAGE_NAME:$IMAGE_TAG
+      #     severity: HIGH,CRITICAL
+      #     ignore-unfixed: true
+      #     exit-code: "1"
+
       # PRs only validate the Docker build; they never push to ACR.
       - name: Azure Login
         if: |
