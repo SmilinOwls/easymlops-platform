@@ -90,7 +90,7 @@ def tune_hyperparameters(data: dict) -> dict:
             grace_period=TUNE_CONFIG["grace_period"],
         )
 
-        # MinIO configuration
+        # Storage filesystem for checkpoints and artifacts
         fs = get_filesystem()
 
         run_config = RunConfig(
@@ -111,7 +111,9 @@ def tune_hyperparameters(data: dict) -> dict:
             failure_config=ray.train.FailureConfig(max_failures=3),
         )
 
-        # Run tuning with updated API
+        # Keep only one nested Ray Train job active at a time on the small student cluster.
+        # Each Tune trial launches an XGBoostTrainer placement group (coordinator + worker),
+        # so unconstrained concurrent trials can exhaust the head node's logical CPUs.
         tuner = tune.run(
             train_xgboost,
             storage_filesystem=fs,
@@ -126,6 +128,7 @@ def tune_hyperparameters(data: dict) -> dict:
                 )
             ],
             num_samples=TUNE_CONFIG["num_trials"],
+            max_concurrent_trials=TUNE_CONFIG["max_concurrent_trials"],
             scheduler=scheduler,
             search_alg=search_alg,
             verbose=2,
