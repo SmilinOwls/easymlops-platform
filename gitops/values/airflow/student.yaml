@@ -1,7 +1,7 @@
 images:
   airflow:
     repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
-    tag: 251d573ae2a36e55afcb3abf0e1b1016d56d7ac9
+    tag: e5bbe330a5eba5b2a2d72b1de26465c2466bc116
 
 # Cụm student gồm 2 node B2ms (mỗi node 8GiB); Airflow được ghim vào node apps.
 # Giữ concurrency của KubernetesExecutor thấp để task pod không dùng hết RAM node.
