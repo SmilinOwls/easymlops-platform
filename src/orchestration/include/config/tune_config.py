@@ -194,6 +194,21 @@ def check_cluster_capacity(include_trial: bool = True) -> None:
     """
     import ray
 
+    # A Ray Jobs driver is a separate Python process. Submitting the job to the
+    # cluster does not guarantee that this process has initialized its Ray
+    # client before user code runs. "auto" connects to the existing cluster
+    # (and fails rather than silently starting a local Ray instance).
+    if not ray.is_initialized():
+        try:
+            ray.init(address="auto", logging_level="INFO")
+        except Exception as exc:
+            raise RuntimeError(
+                "Unable to connect this Ray Job driver to the existing Ray "
+                "cluster. Verify that the job runs in the Ray cluster "
+                "environment and that RAY_ADDRESS / cluster discovery is "
+                "configured correctly."
+            ) from exc
+
     total = float(ray.cluster_resources().get("CPU", 0))
     need = cpu_demand(include_trial)
     if need > total:
