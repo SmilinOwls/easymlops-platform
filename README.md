@@ -111,3 +111,12 @@ Mức giá ước tính, **hãy kiểm tra bằng Azure Pricing Calculator ở E
 - 8GB/node là rất sát: nếu pod Kafka/Flink bị OOMKilled, nâng pool `data` lên `Standard_B4ms` (16GB) rồi chỉ chạy lúc cần.
 - Không có HA, không có số liệu hiệu năng đại diện: profile này chỉ để học và kiểm chứng luồng, không chứng minh được 10k event/s.
 - Airflow + Ray + MLflow + Serving (giai đoạn 4 đến 6) sẽ **không vừa** trên 2 node này cùng lúc với Kafka/Flink. Khi tới đó nên chạy theo từng cụm (tắt streaming khi train) hoặc thêm node tạm thời.
+
+
+---
+
+## Giai đoạn 6 — Model Serving
+
+Ray Serve được triển khai qua KubeRay RayService; Feast cung cấp online features; MLflow alias `current` điều khiển model version đang phục vụ. OpenTelemetry có thể bật khi SigNoz hoạt động, mặc định log-only cho profile Student.
+
+Xem hướng dẫn triển khai, build image, kiểm tra API, bật SigNoz và rollback tại [PHASE6.md](PHASE6.md).
