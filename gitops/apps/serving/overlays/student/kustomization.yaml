@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+
+images:
+  - name: serving-image
+    newName: easymlopsstudent8v9tw.azurecr.io/easymlops/serving
+    newTag: 51beeaa10e688abe2d84f4be291ca80bf8c8433a
+
+patches:
+  - target:
+      kind: RayService
+      name: prediction-serving
+    patch: |-
+      - op: replace
+        path: /spec/rayClusterConfig/headGroupSpec/template/spec/containers/0/resources
+        value:
+          requests: { cpu: 300m, memory: 1Gi }
+          limits: { cpu: "1", memory: 2Gi }
+      - op: replace
+        path: /spec/rayClusterConfig/headGroupSpec/rayStartParams/num-cpus
+        value: "1"
