@@ -1,168 +1,120 @@
-import json
 import os
+import time
 from typing import List
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
-from online_feature_service import OnlineFeatureService
+from fastapi.responses import JSONResponse
 from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.semconv.resource import ResourceAttributes
-from opentelemetry.trace import SpanKind
-from prediction_service import PredictionService
 from pydantic import BaseModel
-
-import ray
 from ray import serve
 
-app = FastAPI()
+from online_feature_service import OnlineFeatureService
+from prediction_service import PredictionService
+
+app = FastAPI(title="EasyMLOps Prediction API", version="1.0.0")
 
 
-working_dir = os.path.dirname(os.path.abspath(__file__))
-
-ray.init(
-    address="auto",
-    namespace="serving",
-    runtime_env={"working_dir": working_dir},
-    log_to_driver=True,
-)
+class PredictionRequest(BaseModel):
+    user_id: int = 530834332
+    product_id: int = 1005073
+    user_session: str = "040d0e0b-0a40-4d40-bdc9-c9252e877d9c"
 
 
-@serve.deployment(num_replicas=1)
+def setup_telemetry():
+    """OTel is optional: without an endpoint the service remains log-only."""
+    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    enabled = os.getenv("OTEL_ENABLED", "false").lower() == "true" and bool(endpoint)
+    resource = Resource.create({
+        "service.name": os.getenv("OTEL_SERVICE_NAME", "prediction-serving"),
+        "service.version": os.getenv("SERVICE_VERSION", "dev"),
+        "deployment.environment": os.getenv("ENVIRONMENT", "student"),
+    })
+    if enabled:
+        try:
+            from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+            from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+            from opentelemetry.sdk.metrics import MeterProvider
+            from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+            from opentelemetry.sdk.trace import TracerProvider
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+            insecure = os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "true").lower() == "true"
+            provider = TracerProvider(resource=resource)
+            provider.add_span_processor(BatchSpanProcessor(
+                OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
+            ))
+            trace.set_tracer_provider(provider)
+            reader = PeriodicExportingMetricReader(
+                OTLPMetricExporter(endpoint=endpoint, insecure=insecure),
+                export_interval_millis=int(os.getenv("OTEL_METRIC_EXPORT_INTERVAL_MS", "30000")),
+            )
+            metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[reader]))
+            return trace.get_tracer(__name__), metrics.get_meter(__name__), True
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("OTel setup failed; using log-only mode")
+    return trace.get_tracer(__name__), metrics.get_meter(__name__), False
+
+
+tracer, meter, telemetry_enabled = setup_telemetry()
+request_counter = meter.create_counter("prediction_requests", unit="1")
+request_duration = meter.create_histogram("prediction_request_duration", unit="ms")
+
+
+@serve.deployment(num_replicas=1, health_check_period_s=15, health_check_timeout_s=10)
 @serve.ingress(app)
 class APIIngress:
-    class PredictionRequest(BaseModel):
-        user_id: int = 530834332
-        product_id: int = 1005073
-        user_session: str = "040d0e0b-0a40-4d40-bdc9-c9252e877d9c"
-
-    def __init__(
-        self,
-        feature_service: OnlineFeatureService,
-        prediction_service: PredictionService,
-    ):
-        self._feature_service = feature_service
-        self._prediction_service = prediction_service
-        self._FEATURE_COLUMNS = [
-            "brand",
-            "price",
-            "event_weekday",
-            "category_code_level1",
-            "category_code_level2",
-            "activity_count",
+    def __init__(self, feature_service, prediction_service):
+        self.feature_service = feature_service
+        self.prediction_service = prediction_service
+        self.feature_columns = [
+            "brand", "price", "event_weekday", "category_code_level1",
+            "category_code_level2", "activity_count",
         ]
 
-        # Initialize telemetry
-        self._setup_telemetry()
-
-    def _setup_telemetry(self):
-        # Initialize Resource
-        resource = Resource.create({ResourceAttributes.SERVICE_NAME: "serving"})
-
-        # Initialize TracerProvider
-        trace.set_tracer_provider(TracerProvider(resource=resource))
-        otlp_span_exporter = OTLPSpanExporter(
-            endpoint="http://otel-collector:4317", insecure=True
-        )
-        span_processor = BatchSpanProcessor(otlp_span_exporter)
-        trace.get_tracer_provider().add_span_processor(span_processor)
-
-        # Initialize MeterProvider
-        metric_reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint="http://otel-collector:4317", insecure=True)
-        )
-        metrics.set_meter_provider(
-            MeterProvider(resource=resource, metric_readers=[metric_reader])
-        )
-
-        # Get tracer and meter
-        self.tracer = trace.get_tracer(__name__)
-        self.meter = metrics.get_meter(__name__)
-
-        # Create metrics
-        self.request_counter = self.meter.create_counter(
-            name="request_counter",
-            description="Counts the number of requests",
-            unit="1",
-        )
-
-        self.request_duration = self.meter.create_histogram(
-            name="request_duration",
-            description="Duration of requests",
-            unit="ms",
-        )
+    @app.get("/healthz")
+    async def healthz(self):
+        return {"status": "ok", "telemetry": "otlp" if telemetry_enabled else "log-only"}
 
     @app.post("/predict")
     async def predict(self, requests: List[PredictionRequest]):
-        # Start the main request span
-        with self.tracer.start_as_current_span(
-            "predict_request", kind=SpanKind.SERVER
-        ) as request_span:
-            # Add request metadata
-            request_span.set_attribute("request_count", len(requests))
-
-            # Increment request counter
-            self.request_counter.add(1, {"endpoint": "root"})
-
-            features = []
-
-            # Get features from online store for each request
-            with self.tracer.start_span("process_requests") as process_span:  # noqa: F841
+        started = time.perf_counter()
+        request_counter.add(1, {"endpoint": "/predict"})
+        try:
+            with tracer.start_as_current_span("predict_request") as span:
+                span.set_attribute("request.count", len(requests))
+                if not requests:
+                    raise HTTPException(status_code=422, detail="Request batch must not be empty")
+                features = []
                 for request in requests:
-                    # Get online features with propagated context
-                    feature_result = await self._feature_service.remote(
+                    result = await self.feature_service.remote(
                         user_id=request.user_id, product_id=request.product_id
                     )
-
-                    if not feature_result["success"]:
-                        raise HTTPException(
-                            status_code=500,
-                            detail=f"Failed to get features for user_id={request.user_id}, product_id={request.product_id}: {feature_result['error']}",
-                        )
-
-                    # Convert feature lists to single values
-                    feature_dict = {}
-                    for key, value in feature_result["features"].items():
-                        feature_dict[key] = (
-                            value[0] if isinstance(value, list) else value
-                        )
-
-                    features.append(feature_dict)
-
-                # Filter features
-                features = [
-                    {
-                        key: feature[key]
-                        for key in self._FEATURE_COLUMNS
-                        if key in feature
+                    if not result.get("success"):
+                        raise HTTPException(status_code=502, detail="Online feature retrieval failed")
+                    row = {
+                        key: value[0] if isinstance(value, list) and value else value
+                        for key, value in result["features"].items()
                     }
-                    for feature in features
-                ]
-
-                # Get predictions with propagated context
-                result = await self._prediction_service.remote(features)
-
-                # Load to json
-                result_json = json.dumps(result)
-
-            return Response(
-                content=result_json,
-                media_type="application/json",
-            )
+                    missing = [key for key in self.feature_columns if key not in row]
+                    if missing:
+                        raise HTTPException(status_code=422, detail=f"Missing Feast features: {missing}")
+                    features.append({key: row[key] for key in self.feature_columns})
+                prediction = await self.prediction_service.remote(features)
+                if not prediction.get("success"):
+                    raise HTTPException(status_code=500, detail="Model prediction failed")
+                return JSONResponse(content=prediction)
+        finally:
+            request_duration.record((time.perf_counter() - started) * 1000, {"endpoint": "/predict"})
 
 
 feature_service = OnlineFeatureService.bind(
-    feature_retrieval_url="http://feature-retrieval:8001"
+    feature_retrieval_url=os.getenv("FEAST_API_URL", "http://feature-retrieval.feast.svc:8001"),
+    timeout_seconds=float(os.getenv("FEAST_TIMEOUT_SECONDS", "5")),
 )
 prediction_service = PredictionService.bind(
-    model_name="purchase_prediction_model", mlflow_uri="http://mlflow_server:5000"
+    model_name=os.getenv("MLFLOW_MODEL_NAME", "purchase_prediction_model"),
+    mlflow_uri=os.getenv("MLFLOW_TRACKING_URI", "http://mlflow.mlflow.svc:5000"),
 )
 entrypoint = APIIngress.bind(feature_service, prediction_service)
-
-serve.start(http_options={"host": "0.0.0.0", "port": 8000})
