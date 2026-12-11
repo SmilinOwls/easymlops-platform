@@ -19,9 +19,7 @@ class PredictionService:
     def __init__(self, model_name: str, mlflow_uri: str):
         self.model_name = model_name
         self.mlflow_uri = mlflow_uri
-        self.model = None
-        self.category_mappings = None
-        self.model_version = None
+        self._model_state = None
         self.tracer = trace.get_tracer(__name__)
         self.reload_interval = max(5.0, float(os.getenv("MODEL_RELOAD_INTERVAL_SECONDS", "60")))
         self._last_check = 0.0
@@ -39,7 +37,8 @@ class PredictionService:
             mappings = mlflow.artifacts.load_dict(
                 f"runs:/{model_version.run_id}/category_mappings.json"
             )
-            self.model, self.category_mappings, self.model_version = model, mappings, version
+            # One reference swap keeps model, mappings and version consistent for concurrent requests.
+            self._model_state = (model, mappings, version)
             span.set_attribute("model.name", self.model_name)
             span.set_attribute("model.version", version)
             logger.info("Loaded model {} version {} (alias={})", self.model_name, version, MODEL_ALIAS)
@@ -49,11 +48,13 @@ class PredictionService:
             latest = MlflowClient(tracking_uri=self.mlflow_uri).get_model_version_by_alias(
                 self.model_name, MODEL_ALIAS
             )
-            if str(latest.version) != str(self.model_version):
-                logger.info("Model alias changed: {} -> {}", self.model_version, latest.version)
+            current_version = self._model_state[2] if self._model_state else None
+            if str(latest.version) != str(current_version):
+                logger.info("Model alias changed: {} -> {}", current_version, latest.version)
                 self._load_model()
         except Exception:
-            logger.exception("Model alias check/reload failed; retaining version {}", self.model_version)
+            current_version = self._model_state[2] if self._model_state else None
+            logger.exception("Model alias check/reload failed; retaining version {}", current_version)
 
     async def _reload_if_due(self):
         if time.monotonic() - self._last_check < self.reload_interval:
@@ -66,7 +67,10 @@ class PredictionService:
 
     async def __call__(self, features: List[Dict]) -> Dict:
         await self._reload_if_due()
-        model, mappings, version = self.model, self.category_mappings, self.model_version
+        state = self._model_state
+        if state is None:
+            return {"predictions": [], "success": False, "error": "model_not_loaded"}
+        model, mappings, version = state
         try:
             with self.tracer.start_as_current_span("model.predict") as span:
                 span.set_attribute("model.version", str(version))
