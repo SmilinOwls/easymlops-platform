@@ -48,7 +48,7 @@ spec:
   # Một broker KRaft chạy trên node data 8GiB, giới hạn heap JVM ở 512Mi.
   resources:
     # request thấp (scheduler chỉ xét request); limit cao để broker vẫn bùng CPU khi cần. Đo thực tế: kubectl top pod -n kafka
-    requests: { cpu: 100m, memory: 1Gi }
+    requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: "1500m", memory: 1280Mi }
   jvmOptions: { "-Xms": 384m, "-Xmx": 512m }
   template:
