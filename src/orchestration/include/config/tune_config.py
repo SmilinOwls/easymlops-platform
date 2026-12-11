@@ -149,8 +149,8 @@ TUNE_CONFIG = {
     "grace_period": _int("TUNE_GRACE_PERIOD", 1),  # Minimum epochs before pruning
     # Mỗi trial là một hàm gọi XGBoostTrainer.fit() (Train lồng trong Tune). Mặc định Tune giữ 1 CPU cho trial
     # trong lúc Train xin thêm CPU => dễ treo vì thiếu CPU. Trial chỉ điều phối nên không cần CPU.
-    "trial_cpus": _float("TUNE_TRIAL_CPUS", 0),
-    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT", 0.001),  # 0 = không giới hạn
+    "trial_cpus": _float("TUNE_TRIAL_CPUS", 0.001),
+    "max_concurrent_trials": _int("TUNE_MAX_CONCURRENT", 0),  # 0 = không giới hạn
     "mlflow_tracking_uri": os.getenv(
         "MLFLOW_TRACKING_URI", "http://mlflow_server:5000"
     ),
