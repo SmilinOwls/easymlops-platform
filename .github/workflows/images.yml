@@ -33,21 +33,12 @@ on:
       - "src/orchestration/**"
       - "src/feature_stores/**"
 
-  pull_request:
-    branches: [main, prod, test]
-    paths:
-      - "images/**"
-      - "src/producer/**"
-      - "src/streaming/**"
-      - "src/orchestration/**"
-      - "src/feature_stores/**"
-
 permissions:
   contents: read
 
 concurrency:
   group: images-${{ github.workflow }}-${{ github.ref }}-${{ inputs.env || 'auto' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 env:
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -76,7 +67,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_IMAGE: ${{ inputs.image }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
         shell: bash
         run: |
@@ -101,9 +92,7 @@ jobs:
               selected[$INPUT_IMAGE]=true
             fi
           else
-            if [[ "$EVENT_NAME" == "pull_request" ]]; then
-              changed_files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-            elif [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            if [[ "$BASE_SHA" =~ ^0+$ ]]; then
               changed_files=$(git diff-tree --no-commit-id --name-only -r "$HEAD_SHA")
             else
               changed_files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
@@ -180,15 +169,14 @@ jobs:
     needs: detect
     if: |
       needs.detect.outputs.has_changes == 'true' &&
-      (github.event_name == 'pull_request' ||
-       (github.event_name == 'push' && github.ref_name == 'main') ||
+      ((github.event_name == 'push' && github.ref_name == 'main') ||
        (github.event_name == 'workflow_dispatch' && inputs.env == 'student'))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
-    environment: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+    environment: ${{ inputs.env || (github.ref_name == 'main' && 'student' || github.ref_name) }}
 
     strategy:
       fail-fast: false
