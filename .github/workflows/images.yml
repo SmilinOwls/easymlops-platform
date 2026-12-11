@@ -279,13 +279,16 @@ jobs:
           IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
 
           echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
-          SOURCE_DIGEST=$(az acr repository show \
+          if ! SOURCE_DIGEST=$(az acr repository show \
             --name "$SOURCE_ACR" \
             --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv)
+            --query digest -o tsv); then
+            echo "::error::Source image does not exist or cannot be read: $SOURCE_ACR/$IMAGE_REFERENCE"
+            exit 1
+          fi
 
           if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Source image not found or returned an invalid digest: $IMAGE_REFERENCE"
+            echo "::error::Source image returned an invalid digest: $SOURCE_DIGEST"
             exit 1
           fi
 
@@ -295,10 +298,13 @@ jobs:
             --image "$IMAGE_REFERENCE" \
             --force
 
-          TARGET_DIGEST=$(az acr repository show \
+          if ! TARGET_DIGEST=$(az acr repository show \
             --name "$TARGET_ACR" \
             --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv)
+            --query digest -o tsv); then
+            echo "::error::Target image is missing after import: $TARGET_ACR/$IMAGE_REFERENCE"
+            exit 1
+          fi
 
           if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
             echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
@@ -344,13 +350,16 @@ jobs:
           IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
 
           echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
-          SOURCE_DIGEST=$(az acr repository show \
+          if ! SOURCE_DIGEST=$(az acr repository show \
             --name "$SOURCE_ACR" \
             --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv)
+            --query digest -o tsv); then
+            echo "::error::Source image does not exist or cannot be read: $SOURCE_ACR/$IMAGE_REFERENCE"
+            exit 1
+          fi
 
           if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Source image not found or returned an invalid digest: $IMAGE_REFERENCE"
+            echo "::error::Source image returned an invalid digest: $SOURCE_DIGEST"
             exit 1
           fi
 
@@ -360,10 +369,13 @@ jobs:
             --image "$IMAGE_REFERENCE" \
             --force
 
-          TARGET_DIGEST=$(az acr repository show \
+          if ! TARGET_DIGEST=$(az acr repository show \
             --name "$TARGET_ACR" \
             --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv)
+            --query digest -o tsv); then
+            echo "::error::Target image is missing after import: $TARGET_ACR/$IMAGE_REFERENCE"
+            exit 1
+          fi
 
           if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
             echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
