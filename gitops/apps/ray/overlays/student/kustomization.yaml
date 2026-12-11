@@ -28,7 +28,7 @@ patches:
   - target: { kind: RayCluster, name: ray }
     patch: |-
       - { op: replace, path: /spec/workerGroupSpecs, value: [] }
-      - { op: replace, path: /spec/headGroupSpec/rayStartParams/num-cpus, value: "2.001" }
+      - { op: replace, path: /spec/headGroupSpec/rayStartParams/num-cpus, value: "3" }
       - { op: add, path: /spec/headGroupSpec/rayStartParams/object-store-memory, value: "268435456" }
       - { op: replace, path: /spec/headGroupSpec/template/spec/nodeSelector, value: { pool: data } }
       - { op: add, path: /spec/headGroupSpec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }
