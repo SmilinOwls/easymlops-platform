@@ -73,10 +73,8 @@ class TuneConfig(unittest.TestCase):
         pa.fs = pafs
         adlfs = types.ModuleType("adlfs")
         adlfs.AzureBlobFileSystem = lambda **kw: calls.setdefault("adlfs", kw) and ("adlfs", kw)
-        aio = types.ModuleType("azure.identity.aio")
-        aio.DefaultAzureCredential = lambda: "cred"
         for n, m in {"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs, "azure": types.ModuleType("azure"),
-                     "azure.identity": types.ModuleType("azure.identity"), "azure.identity.aio": aio}.items():
+                     "azure.identity": types.ModuleType("azure.identity")}.items():
             sys.modules[n] = m
         c = load_tune_config()
         self.assertEqual(c.get_filesystem()[0], "s3")  # mặc định: MinIO
@@ -86,7 +84,7 @@ class TuneConfig(unittest.TestCase):
         finally:
             os.environ.pop("STORAGE_BACKEND"); os.environ.pop("ADLS_ACCOUNT")
         self.assertEqual(fs[0], "py")
-        self.assertEqual(calls["adlfs"], {"account_name": "stacc", "credential": "cred"})
+        self.assertEqual(calls["adlfs"], {"account_name": "stacc", "anon": False})
         os.environ["STORAGE_BACKEND"] = "adls"
         os.environ.pop("ADLS_ACCOUNT", None)
         try:
@@ -94,6 +92,59 @@ class TuneConfig(unittest.TestCase):
                 c.get_filesystem()
         finally:
             os.environ.pop("STORAGE_BACKEND")
+
+
+import pickle  # noqa: E402
+import threading  # noqa: E402
+
+
+def _make(cls, kw):
+    return cls(**kw)
+
+
+class FsspecLike:
+    """Mô phỏng fsspec: pickle bằng chính tham số khởi tạo (AbstractFileSystem.__reduce__)."""
+
+    def __init__(self, **kw):
+        self.kw = kw
+
+    def __reduce__(self):
+        return (_make, (type(self), self.kw))
+
+
+class Credential:  # đại diện credential async: giữ khoá/context bên trong nên không pickle được
+    def __init__(self):
+        self.lock = threading.Lock()
+
+
+class Wrapped:  # thay pafs.PyFileSystem(FSSpecHandler(fs))
+    def __init__(self, fs):
+        self.fs = fs
+
+
+class PickleRegression(unittest.TestCase):
+    def test_get_filesystem_result_is_picklable(self):
+        pafs = types.ModuleType("pyarrow.fs")
+        pafs.PyFileSystem = lambda handler: Wrapped(handler)
+        pafs.FSSpecHandler = lambda fs: fs
+        adlfs = types.ModuleType("adlfs")
+        adlfs.AzureBlobFileSystem = FsspecLike
+        pa = types.ModuleType("pyarrow")
+        pa.fs = pafs
+        sys.modules.update({"pyarrow": pa, "pyarrow.fs": pafs, "adlfs": adlfs})
+        c = load_tune_config()
+        os.environ.update({"STORAGE_BACKEND": "adls", "ADLS_ACCOUNT": "stacc"})
+        try:
+            fs = c.get_filesystem()
+        finally:
+            os.environ.pop("STORAGE_BACKEND"); os.environ.pop("ADLS_ACCOUNT")
+        restored = pickle.loads(pickle.dumps(fs))          # Ray gửi sang actor bằng cách này
+        self.assertEqual(restored.fs.kw, {"account_name": "stacc", "anon": False})
+
+    def test_test_would_catch_the_old_bug(self):
+        """Truyền đối tượng credential (như bản trước) làm pickle lỗi: chứng minh test nhạy với lỗi."""
+        with self.assertRaises(TypeError):
+            pickle.dumps(Wrapped(FsspecLike(account_name="x", credential=Credential())))
 
 
 class Sources(unittest.TestCase):

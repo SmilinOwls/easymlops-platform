@@ -69,11 +69,12 @@ def get_filesystem():
     if os.getenv("STORAGE_BACKEND", "s3").lower() == "adls":
         import adlfs
         import pyarrow.fs as pafs
-        from azure.identity.aio import DefaultAzureCredential  # adlfs dùng client async
 
-        fs = adlfs.AzureBlobFileSystem(
-            account_name=os.environ["ADLS_ACCOUNT"], credential=DefaultAzureCredential()
-        )
+        # KHÔNG truyền đối tượng credential vào adlfs: Ray Tune/Train pickle filesystem để gửi sang các
+        # actor, fsspec pickle lại bằng chính tham số khởi tạo, mà credential async (aiohttp, asyncio,
+        # contextvars) không pickle được => "TypeError: cannot pickle 'Context' object".
+        # anon=False để adlfs tự dựng DefaultAzureCredential (Workload Identity) trong từng tiến trình.
+        fs = adlfs.AzureBlobFileSystem(account_name=os.environ["ADLS_ACCOUNT"], anon=False)
         return pafs.PyFileSystem(pafs.FSSpecHandler(fs))
     import pyarrow.fs as pafs
 
