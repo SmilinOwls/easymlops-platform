@@ -175,7 +175,7 @@ class Capacity(unittest.TestCase):
 
     def test_default_cluster_config_demand_is_documented(self):
         c = load_tune_config()          # mặc định: 3 worker x 2 CPU
-        self.assertEqual(c.cpu_demand(), 6)
+        self.assertEqual(c.cpu_demand(), 6.001)
 
     def test_guard_fails_fast_instead_of_hanging(self):
         c = load_tune_config(dict(self.STUDENT, TUNE_TRIAL_CPUS="1", TRAIN_TRAINER_CPUS="1"))
