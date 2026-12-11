@@ -143,7 +143,7 @@ jobs:
             --arg airflow "${selected[airflow]}" \
             --arg feast "${selected[feast]}" \
             --arg mlflow "${selected[mlflow]}" \
-            --arg ray "${selected[ray]}" \\
+            --arg ray "${selected[ray]}" \
             --arg serving "${selected[serving]}" \
             '$all | map(select(
               (.image == "producer" and $producer == "true") or
