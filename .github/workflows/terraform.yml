@@ -7,11 +7,10 @@ on:
         type: choice
         default: student
         options: [student, prod, test]
-  pull_request: { branches: [main, prod, test], paths: ["infra/**"] }
   push: { branches: [main, prod, test], paths: ["infra/**"] }
   
 
-permissions: { id-token: write, contents: read, pull-requests: write }
+permissions: { id-token: write, contents: read }
 
 env:
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -24,7 +23,7 @@ jobs:
   plan:
     strategy:
       matrix:
-        env: ${{ fromJSON(format('["{0}"]', inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name))) }}
+        env: ${{ fromJSON(format('["{0}"]', inputs.env || (github.ref_name == 'main' && 'student' || github.ref_name))) }}
     runs-on: ubuntu-latest
     environment: ${{ matrix.env }}
     defaults: { run: { working-directory: infra/terraform/stack } }
@@ -64,7 +63,7 @@ jobs:
 
   # environment "prod" cấu hình required reviewers trong GitHub
   apply-prod:
-    if: inputs.env == 'prod' || (github.event_name == 'pull_request' && github.base_ref == 'prod') || github.ref_name == 'prod'
+    if: inputs.env == 'prod' || (github.event_name == 'push' && github.ref_name == 'prod')
     needs: plan
     runs-on: ubuntu-latest
     environment: prod
@@ -83,7 +82,7 @@ jobs:
         env: { ARM_USE_OIDC: "true" }
 
   apply-student:
-    if: inputs.env == 'student' || (github.event_name == 'pull_request' && github.base_ref == 'main') || github.ref_name == 'main'
+    if: inputs.env == 'student' || (github.event_name == 'push' && github.ref_name == 'main')
     needs: plan
     runs-on: ubuntu-latest
     environment: student
