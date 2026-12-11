@@ -156,9 +156,8 @@ jobs:
             )) | {include:.}'
           )
 
-          promote_matrix=$(echo "$matrix" | jq -c '
-            {include: [.include[] | select(.image == "kafka-connect" or .image == "flink-jobs")]}
-          ')
+          # Promote every selected image; do not restrict promotion to a fixed image list.
+          promote_matrix="$matrix"
 
           count=$(echo "$matrix" | jq '.include | length')
           promote_count=$(echo "$promote_matrix" | jq '.include | length')
