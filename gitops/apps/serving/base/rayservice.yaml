@@ -1,0 +1,55 @@
+apiVersion: ray.io/v1
+kind: RayService
+metadata:
+  name: prediction-serving
+  namespace: serving
+spec:
+  serviceUnhealthySecondThreshold: 900
+  deploymentUnhealthySecondThreshold: 300
+  serveConfigV2: |
+    applications:
+      - name: prediction
+        route_prefix: /
+        import_path: main:entrypoint
+        runtime_env:
+          env_vars:
+            MLFLOW_TRACKING_URI: http://mlflow.mlflow.svc:5000
+            MLFLOW_MODEL_NAME: purchase_prediction_model
+            MLFLOW_MODEL_ALIAS: current
+            MODEL_RELOAD_INTERVAL_SECONDS: "60"
+            FEAST_API_URL: http://feature-retrieval.feast.svc:8001
+            FEAST_TIMEOUT_SECONDS: "5"
+            OTEL_ENABLED: "false"
+            OTEL_SERVICE_NAME: prediction-serving
+            ENVIRONMENT: student
+  rayClusterConfig:
+    rayVersion: "2.40.0"
+    enableInTreeAutoscaling: false
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: "0.0.0.0"
+        num-cpus: "2"
+        object-store-memory: "268435456"
+      template:
+        spec:
+          nodeSelector:
+            pool: apps
+          containers:
+            - name: ray-head
+              image: serving-image
+              ports:
+                - { containerPort: 6379, name: gcs }
+                - { containerPort: 8265, name: dashboard }
+                - { containerPort: 10001, name: client }
+                - { containerPort: 8000, name: serve }
+              resources:
+                requests: { cpu: 500m, memory: 1536Mi }
+                limits: { cpu: "2", memory: 3Gi }
+              volumeMounts:
+                - { name: dshm, mountPath: /dev/shm }
+          volumes:
+            - name: dshm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 512Mi
+    workerGroupSpecs: []
