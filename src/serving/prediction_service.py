@@ -28,7 +28,7 @@ class PredictionService:
         self._load_model()
 
     def _load_model(self):
-        """Load model and mappings first; atomically swap only after both succeed."""
+        """Tải model và mappings trước; chỉ hoán đổi trạng thái khi cả hai đã tải thành công."""
         with self.tracer.start_as_current_span("model.load") as span:
             client = MlflowClient(tracking_uri=self.mlflow_uri)
             model_version = client.get_model_version_by_alias(self.model_name, MODEL_ALIAS)
@@ -37,7 +37,7 @@ class PredictionService:
             mappings = mlflow.artifacts.load_dict(
                 f"runs:/{model_version.run_id}/category_mappings.json"
             )
-            # One reference swap keeps model, mappings and version consistent for concurrent requests.
+            # Hoán đổi một tham chiếu duy nhất để model, mappings và version luôn đồng bộ giữa các request.
             self._model_state = (model, mappings, version)
             span.set_attribute("model.name", self.model_name)
             span.set_attribute("model.version", version)
