@@ -22,7 +22,7 @@ class PredictionRequest(BaseModel):
 
 
 def setup_telemetry():
-    """OTel is optional: without an endpoint the service remains log-only."""
+    """OpenTelemetry là tùy chọn; nếu không có endpoint, dịch vụ chỉ ghi log."""
     endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
     enabled = os.getenv("OTEL_ENABLED", "false").lower() == "true" and bool(endpoint)
     resource = Resource.create({
