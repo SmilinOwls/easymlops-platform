@@ -23,6 +23,7 @@ spec:
                 - { app: feast, path: gitops/apps/feast/overlays/ENV, namespace: feast }
                 - { app: mlflow, path: gitops/apps/mlflow/overlays/ENV, namespace: mlflow }
                 - { app: ray, path: gitops/apps/ray/overlays/ENV, namespace: ray }
+                - { app: serving, path: gitops/apps/serving/overlays/ENV, namespace: serving }
   template:
     metadata:
       name: '{{.app}}-{{.metadata.labels.env}}'

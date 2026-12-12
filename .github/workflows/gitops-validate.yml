@@ -25,12 +25,12 @@ jobs:
       - name: Build + validate mọi overlay
         run: |
           if [ -n "$TARGET_ENV" ]; then
-            set -- gitops/apps/platform-baseline "gitops/apps/kafka/overlays/$TARGET_ENV" "gitops/apps/flink/overlays/$TARGET_ENV"
+            set -- gitops/apps/platform-baseline "gitops/apps/kafka/overlays/$TARGET_ENV" "gitops/apps/flink/overlays/$TARGET_ENV" "gitops/apps/serving/overlays/$TARGET_ENV"
           else
-            set -- gitops/apps/platform-baseline gitops/apps/kafka/overlays/* gitops/apps/flink/overlays/*
+            set -- gitops/apps/platform-baseline gitops/apps/kafka/overlays/* gitops/apps/flink/overlays/* gitops/apps/serving/overlays/*
           fi
           for d in "$@"; do
             echo "== $d"; kustomize build "$d" | kubeconform -strict -ignore-missing-schemas -summary -
           done
       - name: Chặn placeholder còn sót ở ${{ env.TARGET_ENV }}
-        run: "! grep -R 'CHANGE_ME' gitops/apps/*/overlays/$TARGET_ENV gitops/bootstrap/root-app.yaml"
+        run: "! grep -R -E 'CHANGE_ME|REPLACE_WITH_BUILD_SHA' gitops/apps/*/overlays/$TARGET_ENV gitops/bootstrap/root-app.yaml"
