@@ -6,7 +6,7 @@ resources: [../../base]
 images:
   - name: serving-image
     newName: easymlopsstudent8v9tw.azurecr.io/easymlops/serving
-    newTag: 40e99a561fc1626bf1873ac751f1792f1881362d
+    newTag: 21d285b5cd4c473edb106ac1448d35067ecb7c83
 patches:
   - target: { kind: PodDisruptionBudget, name: serving-workers }
     patch: |-
