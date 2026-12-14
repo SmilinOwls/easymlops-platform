@@ -11,5 +11,5 @@ configMapGenerator:
       - MLFLOW_TRACKING_URI=http://mlflow.mlflow.svc:5000
       - MODEL_RELOAD_INTERVAL_SECONDS=60
       - FEATURE_REQUEST_TIMEOUT=5
-      # Enable telemetry when SigNoz is available in the prod/test overlay, for example:
+      # Bật telemetry khi SigNoz có mặt (overlay prod/test), ví dụ:
       # - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-otel-collector.observability.svc:4317
