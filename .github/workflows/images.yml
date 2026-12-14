@@ -151,7 +151,7 @@ jobs:
               (.image == "airflow" and $airflow == "true") or
               (.image == "feast" and $feast == "true") or
               (.image == "mlflow" and $mlflow == "true") or
-              (.image == "ray" and $ray == "true")
+              (.image == "ray" and $ray == "true") or
               (.image == "serving" and $serving == "true")
             )) | {include:.}'
           )
