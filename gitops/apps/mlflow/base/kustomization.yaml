@@ -6,4 +6,5 @@ configMapGenerator:
   - name: mlflow-config
     namespace: mlflow
     literals:
+      # wasbs (blob endpoint) hoạt động với tài khoản bật HNS; container đã có trong Terraform
       - ARTIFACTS_DESTINATION=wasbs://model-checkpoints@CHANGE_ME_STORAGE.blob.core.windows.net/mlflow
