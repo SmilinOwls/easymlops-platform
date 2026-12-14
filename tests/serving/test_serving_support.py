@@ -182,10 +182,33 @@ def load_prediction_module(tc):
 
 
 class Prediction(unittest.TestCase):
+    def setUp(self):
+        # Python 3.9: asyncio.Lock() có thể yêu cầu current event loop.
+        self._old_loop = None
+        try:
+            self._old_loop = asyncio.get_event_loop()
+        except RuntimeError:
+            pass
+
+        self._test_loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self._test_loop)
+
+        self.addCleanup(self._restore_event_loop)
+
+    def _restore_event_loop(self):
+        asyncio.set_event_loop(self._old_loop)
+
+        if not self._test_loop.is_closed():
+            self._test_loop.close()
+
     def make(self):
         ps, pd = load_prediction_module(self)
         os.environ["MODEL_RELOAD_INTERVAL_SECONDS"] = "0"
-        self.addCleanup(lambda: os.environ.pop("MODEL_RELOAD_INTERVAL_SECONDS", None))
+
+        self.addCleanup(
+            lambda: os.environ.pop("MODEL_RELOAD_INTERVAL_SECONDS", None)
+        )
+
         return ps.PredictionService("m", "http://mlflow"), pd
 
     def test_loads_version_behind_alias(self):
@@ -195,29 +218,44 @@ class Prediction(unittest.TestCase):
     def test_reloads_when_alias_moves(self):
         svc, _ = self.make()
         Env.current = "2"
+
         svc._maybe_reload()
+
         self.assertEqual(svc.model_version, "2")
-        self.assertEqual(svc.model.version, "2")           # model và mappings cùng một lần nạp
+        self.assertEqual(svc.model.version, "2")
 
     def test_reload_failure_keeps_serving_old_model(self):
         svc, _ = self.make()
         Env.fail_alias = True
+
         svc._maybe_reload()
+
         self.assertEqual(svc.model_version, "1")
 
     def test_predict_returns_version_and_uses_plain_dmatrix(self):
         svc, _ = self.make()
-        feats = [{"brand": "apple", "price": 10.5, "event_weekday": 2, "category_code_level1": "x",
-                  "category_code_level2": "y", "activity_count": 3}]
+
+        feats = [{
+            "brand": "apple",
+            "price": 10.5,
+            "event_weekday": 2,
+            "category_code_level1": "x",
+            "category_code_level2": "y",
+            "activity_count": 3
+        }]
+
         out = asyncio.run(svc(feats))
+
         self.assertTrue(out["success"], out)
         self.assertEqual(out["model_version"], "1")
         self.assertEqual(out["predictions"], [1.0])
-        self.assertEqual(Env.dmatrix_calls[-1], {})          # không enable_categorical / feature_types
+        self.assertEqual(Env.dmatrix_calls[-1], {})
 
     def test_prediction_error_is_reported_not_raised(self):
         svc, _ = self.make()
+
         out = asyncio.run(svc([{"price": "abc"}]))
+
         self.assertIn("success", out)
 
 
