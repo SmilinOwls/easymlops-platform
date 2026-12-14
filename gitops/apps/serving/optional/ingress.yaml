@@ -1,17 +1,26 @@
-# TÙY CHỌN, chưa nằm trong kustomization. Endpoint /predict hiện KHÔNG có xác thực: đặt sau oauth2-proxy / API gateway
-# hoặc giới hạn nguồn truy cập trước khi mở ra Internet. Student: dùng `kubectl port-forward svc/serving-serve-svc 8000`.
+# Optional public endpoint. Keep disabled until authentication and the student ClusterIssuer are configured.
+# The BasicAuth middleware protects the prediction API; do not expose this route without authentication.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: serving
   namespace: serving
   annotations:
-    cert-manager.io/cluster-issuer: letsencrypt-prod     # cần ClusterIssuer; bỏ dòng này và khối tls nếu chưa có
+    cert-manager.io/cluster-issuer: letsencrypt-student
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-dashboard-auth@kubernetescrd
 spec:
   ingressClassName: traefik
-  tls: [{ hosts: [serving.example.com], secretName: serving-tls }]
+  tls:
+    - hosts: [serving.tungo232.dpdns.org]
+      secretName: serving-domain-tls
   rules:
-    - host: serving.example.com
+    - host: serving.tungo232.dpdns.org
       http:
         paths:
-          - { path: /, pathType: Prefix, backend: { service: { name: serving-serve-svc, port: { number: 8000 } } } }
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: serving-serve-svc
+                port:
+                  number: 8000
