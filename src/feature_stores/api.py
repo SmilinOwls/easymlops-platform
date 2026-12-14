@@ -36,9 +36,9 @@ async def get_features(request: FeatureRequest):
             "streaming_features:category_code_level2",
         ],
         entity_rows=[{"user_id": request.user_id, "product_id": request.product_id}],
-    ).to_dict()
+    )
 
-    return result
+    return result.to_dict()
 
 
 if __name__ == "__main__":
