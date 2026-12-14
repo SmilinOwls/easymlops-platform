@@ -33,7 +33,7 @@ on:
       - "src/streaming/**"
       - "src/orchestration/**"
       - "src/feature_stores/**"
-      - "src/serving"
+      - "src/serving/**"
 
 permissions:
   contents: read
@@ -83,6 +83,7 @@ jobs:
             [feast]=false
             [mlflow]=false
             [ray]=false
+            [serving]=false
           )
 
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
