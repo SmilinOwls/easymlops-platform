@@ -10,7 +10,9 @@ from pyspark.sql import DataFrame
 
 @stream_feature_view(
     entities=[user, product],
-    ttl=timedelta(days=1),
+    # Lab dataset contains events from 2019; retain historical online features for validation.
+    # Production should use a domain-specific freshness window instead of this lab setting.
+    ttl=timedelta(days=3650),
     mode="spark",
     schema=[
         Field(name="user_id", dtype=Int64),
