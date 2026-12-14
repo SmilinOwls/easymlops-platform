@@ -118,7 +118,7 @@ jobs:
                   selected[mlflow]=true ;;
                 images/ray/*)
                   selected[ray]=true ;;
-                images/serving/*)
+                images/serving/*|src/serving/*)
                   selected[serving]=true ;;
               esac
             done <<< "$changed_files"
