@@ -46,9 +46,7 @@ htpasswd -nB USERNAME > users
 Tạo Secret trực tiếp trong cluster từ file local vừa tạo:
 
 ```bash
-kubectl create secret generic traefik-dashboard-auth \\\
-  --namespace traefik \\\
-  --from-file=users=./users
+kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-file=users=./users
 rm -f users
 ```
 
