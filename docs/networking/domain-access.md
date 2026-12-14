@@ -1,29 +1,29 @@
-# Public domain access (Student / AKS)
+# Truy cập nền tảng bằng domain công khai (Student / AKS)
 
-The platform uses Traefik as the only public HTTP(S) entry point. The wildcard DNS record points to the Traefik LoadBalancer; individual Ingress objects route requests to ClusterIP Services.
+Nền tảng sử dụng Traefik làm điểm vào HTTP(S) công khai duy nhất. Bản ghi DNS wildcard trỏ đến LoadBalancer của Traefik; các đối tượng Ingress định tuyến request đến những Service kiểu ClusterIP trong cluster.
 
-## DNS
+## 1. Cấu hình DNS
 
-Create a wildcard **A** record with your DNS provider:
+Tạo bản ghi **A wildcard** tại nhà cung cấp DNS:
 
-- Name/host: `*` (or `*.tungo232.dpdns.org`, depending on the provider UI)
-- Type: `A`
-- Value: the external IPv4 address of the Traefik Service
-- TTL: provider default / 300 seconds
+- Tên/Host: `*` (hoặc `*.tungo232.dpdns.org`, tùy giao diện của nhà cung cấp DNS)
+- Loại: `A`
+- Giá trị: địa chỉ IPv4 bên ngoài của Service Traefik
+- TTL: giá trị mặc định của nhà cung cấp hoặc 300 giây
 
-Find the address after Traefik is deployed:
+Sau khi Traefik được triển khai, lấy địa chỉ IP bằng lệnh:
 
 ```bash
 kubectl get svc -n traefik traefik
 ```
 
-If the chart release uses a different Service name:
+Nếu Service name khác với tên trên do cấu hình Helm release, kiểm tra toàn bộ Service trong namespace:
 
 ```bash
 kubectl get svc -n traefik
 ```
 
-The wildcard DNS record covers these hostnames:
+Bản ghi DNS wildcard sẽ bao phủ các hostname sau:
 
 - `airflow.tungo232.dpdns.org`
 - `mlflow.tungo232.dpdns.org`
@@ -31,34 +31,42 @@ The wildcard DNS record covers these hostnames:
 - `feast.tungo232.dpdns.org`
 - `serving.tungo232.dpdns.org`
 
-A wildcard DNS record is not the same as a wildcard TLS certificate. cert-manager uses HTTP-01 to issue a separate certificate for each hostname.
+Lưu ý: DNS wildcard không đồng nghĩa với chứng chỉ TLS wildcard. cert-manager sử dụng HTTP-01 để cấp một chứng chỉ riêng cho từng hostname.
 
-## Create the BasicAuth Secret (never commit credentials)
+## 2. Tạo Secret BasicAuth (không commit thông tin xác thực)
 
-Create a bcrypt htpasswd file locally. Replace the username and enter a strong password when prompted:
+Tạo file htpasswd sử dụng bcrypt trên máy local. Thay `USERNAME` bằng tên đăng nhập mong muốn; lệnh sẽ yêu cầu nhập mật khẩu:
 
 ```bash
 htpasswd -nB USERNAME > users
 ```
 
-Create the Secret directly in the cluster from that local file:
+Tạo Secret trực tiếp trong cluster từ file local vừa tạo:
 
 ```bash
-kubectl create secret generic traefik-dashboard-auth \
-  --namespace traefik \
+kubectl create secret generic traefik-dashboard-auth \\
+  --namespace traefik \\
   --from-file=users=./users
 rm -f users
 ```
 
-Do not commit the htpasswd output, local `users` file, Secret manifest, password, or hash to Git. If the Secret already exists, use `kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-file=users=./users --dry-run=client -o yaml | kubectl apply -f -` before deleting the local file.
+**Không commit** nội dung htpasswd, file local `users`, manifest Secret, mật khẩu hoặc password hash lên Git.
 
-The shared Traefik Middleware `dashboard-auth` references this Secret. All public Ingress routes in this change use that middleware.
+Nếu Secret đã tồn tại và cần cập nhật, chạy lệnh sau trước khi xóa file local:
 
-## Rollout
+```bash
+kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-file=users=./users --dry-run=client -o yaml | kubectl apply -f -
+```
 
-After merging the PR, let Argo CD sync the `traefik`, `edge`, `airflow-support`, `feast`, `mlflow`, `ray`, and `serving` applications. Create the BasicAuth Secret before testing the Ingress routes.
+Middleware dùng chung của Traefik có tên `dashboard-auth` và tham chiếu đến Secret này. Tất cả các Ingress công khai được bổ sung trong thay đổi này đều sử dụng middleware đó.
 
-Check rollout and certificate status:
+## 3. Triển khai và đồng bộ Argo CD
+
+Sau khi PR được merge, để Argo CD đồng bộ các ứng dụng `traefik`, `edge`, `airflow-support`, `feast`, `mlflow`, `ray` và `serving`.
+
+Hãy tạo Secret BasicAuth trước khi kiểm tra các route Ingress.
+
+Kiểm tra trạng thái triển khai và chứng chỉ:
 
 ```bash
 kubectl get pods,svc -n traefik
@@ -69,15 +77,15 @@ kubectl get certificaterequests -A
 kubectl get challenges -A
 ```
 
-Expected behavior:
+Kết quả mong đợi:
 
-- Unauthenticated browser requests receive HTTP 401 and a BasicAuth prompt.
-- Authenticated requests reach the matching in-cluster Service over HTTPS.
-- cert-manager creates TLS Secrets named `*-domain-tls` in each application's namespace.
+- Request từ trình duyệt chưa xác thực nhận HTTP 401 và hiển thị hộp thoại yêu cầu BasicAuth.
+- Request đã xác thực được chuyển đến Service tương ứng trong cluster qua HTTPS.
+- cert-manager tạo các TLS Secret có tên dạng `*-domain-tls` trong namespace của từng ứng dụng.
 
-## Security notes
+## 4. Lưu ý bảo mật
 
-- Do not expose Kafka, PostgreSQL, Redis, Ray GCS/client ports, or internal operator endpoints.
-- Keep application-to-application traffic on Kubernetes Services; do not use public hostnames internally.
-- BasicAuth is a lightweight access gate, not SSO or per-user authorization. Use VPN / an identity-aware proxy for stronger production access control.
-- The Ray Dashboard and model prediction API are operational interfaces; keep their credentials restricted and rotate them if exposed.
+- Không expose Kafka, PostgreSQL, Redis, các cổng Ray GCS/client hoặc endpoint nội bộ của operator ra Internet.
+- Giữ traffic giữa các ứng dụng trên Kubernetes Service; không sử dụng public hostname cho giao tiếp nội bộ.
+- BasicAuth chỉ là lớp kiểm soát truy cập đơn giản, không thay thế SSO hoặc phân quyền theo từng người dùng. Với môi trường production cần mức bảo vệ cao hơn, hãy cân nhắc VPN hoặc identity-aware proxy.
+- Ray Dashboard và model prediction API là các giao diện vận hành; giới hạn người được cấp thông tin xác thực và rotate thông tin xác thực nếu nghi ngờ bị lộ.
