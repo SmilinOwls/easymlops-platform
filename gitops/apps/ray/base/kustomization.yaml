@@ -1,6 +1,6 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-resources: [serviceaccount.yaml, raycluster.yaml, ingress.yaml]
+resources: [serviceaccount.yaml, raycluster.yaml]
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
   - name: ray-config
