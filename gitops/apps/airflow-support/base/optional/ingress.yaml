@@ -1,0 +1,25 @@
+# Endpoint công khai tùy chọn. Chỉ bật sau khi ClusterIssuer student đã sẵn sàng.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: airflow
+  namespace: airflow
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-student
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-dashboard-auth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [airflow-support.tungo232.dpdns.org]
+      secretName: airflow-support-domain-tls
+  rules:
+    - host: airflow-support.tungo232.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: airflow-webserver
+                port:
+                  number: 8080
