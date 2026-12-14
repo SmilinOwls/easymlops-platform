@@ -1,4 +1,4 @@
-# Mở tường minh giữa các namespace. Thêm rule khi thêm workload (Airflow->Kafka...).
+# Explicit cross-namespace access. Add rules when introducing new workloads (for example, Airflow to Kafka).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-kafka-clients, namespace: kafka }
@@ -15,7 +15,7 @@ spec:
         - { port: 9092, protocol: TCP }
         - { port: 9093, protocol: TCP }
 ---
-# Traefik truy cập các HTTP endpoint được expose qua Ingress.
+# Allow Traefik to reach HTTP endpoints exposed through Ingress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-traefik-to-airflow, namespace: airflow }
@@ -64,7 +64,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8265 }
 ---
-# Traefik được phép truy cập HTTP endpoint của Ray Serve.
+# Allow Traefik to reach the Ray Serve HTTP endpoint.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-traefik-to-serving, namespace: serving }
@@ -77,7 +77,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8000 }
 ---
-# OTLP vào SigNoz collector từ serving/airflow/ray/flink
+# Allow OTLP traffic to the SigNoz collector from serving, Airflow, Ray, Flink, Feast, and MLflow.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-otlp, namespace: observability }
@@ -93,8 +93,8 @@ spec:
         - { port: 4317, protocol: TCP }
         - { port: 4318, protocol: TCP }
 ---
-# ClickHouse (user default không mật khẩu) chỉ nhận từ chính namespace observability: đã có allow-same-namespace.
-# Traefik được vào các UI qua Ingress
+# ClickHouse (default user without a password) only accepts traffic from the observability namespace via allow-same-namespace.
+# Traefik can access the UI through Ingress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ingress-controller, namespace: observability }
@@ -105,7 +105,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
 ---
-# Flink Operator (ns flink-operator) gọi REST của JobManager
+# Allow the Flink Operator (namespace flink-operator) to call the JobManager REST API.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-flink-operator, namespace: flink }
@@ -116,7 +116,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink-operator } }
 ---
-# MLflow (ns mlflow): Ray ghi run/metrics/model, Airflow đăng ký model, Serving (Giai đoạn 6) nạp model
+# MLflow (namespace mlflow): Ray logs runs/metrics/models, Airflow registers models, and Serving loads models (Phase 6).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-mlflow-clients, namespace: mlflow }
@@ -131,7 +131,7 @@ spec:
       ports:
         - { port: 5000, protocol: TCP }
 ---
-# Ray (ns ray): Airflow gửi job qua dashboard 8265; Serving dùng client 10001 (Giai đoạn 6)
+# Ray (namespace ray): Airflow submits jobs through dashboard port 8265; Serving uses client port 10001 (Phase 6).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ray-clients, namespace: ray }
@@ -147,7 +147,7 @@ spec:
         - { port: 8265, protocol: TCP }
         - { port: 10001, protocol: TCP }
 ---
-# Feast API: Serving gọi POST /features
+# Feast API: Serving calls POST /features.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-to-feature-retrieval, namespace: feast }
@@ -160,7 +160,7 @@ spec:
       ports:
         - { port: 8001, protocol: TCP }
 ---
-# Serving: Traefik vào HTTP :8000; KubeRay operator kiểm tra dashboard/agent của RayService (8265, 52365)
+# Serving: Traefik reaches HTTP port 8000; the KubeRay operator checks the RayService dashboard/agent (8265, 52365).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-ingress, namespace: serving }
