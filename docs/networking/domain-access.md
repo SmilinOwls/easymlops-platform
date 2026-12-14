@@ -2,7 +2,7 @@
 
 Nền tảng sử dụng Traefik làm điểm vào HTTP(S) công khai duy nhất. Bản ghi DNS wildcard trỏ đến LoadBalancer của Traefik; các đối tượng Ingress định tuyến request đến những Service kiểu ClusterIP trong cluster.
 
-Các manifest Ingress nằm trong thư mục `optional/` và không được tham chiếu bởi Kustomization mặc định. Chúng không được triển khai tự động.
+Các manifest Ingress nằm trong `base/optional/ingress.yaml` của từng workload và hiện đã được tham chiếu bởi Kustomization tương ứng. Vì vậy, sau khi Argo CD đồng bộ các ứng dụng, các route sẽ được tạo tự động. Chỉ bật hostname sau khi DNS, BasicAuth Secret, Traefik và ClusterIssuer đã sẵn sàng.
 
 ## 1. Cấu hình DNS
 
@@ -60,15 +60,23 @@ kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-
 
 Middleware dùng chung của Traefik có tên `dashboard-auth` và tham chiếu đến Secret này. Các Ingress optional sử dụng middleware đó để yêu cầu BasicAuth.
 
-## 3. Bật một Ingress optional
+## 3. ClusterIssuer và các Ingress
 
-Chọn manifest trong thư mục `optional/` tương ứng với ứng dụng. Không đưa manifest vào Kustomization mặc định nếu chưa muốn expose dịch vụ.
+PR quản lý `ClusterIssuer/letsencrypt-student` tại `gitops/apps/edge/clusterissuer.yaml`. Tài nguyên này sử dụng Let's Encrypt **Production** với HTTP-01 solver qua IngressClass `traefik`; Argo CD triển khai nó cùng ứng dụng `edge`.
 
-Ví dụ, để bật Airflow, thêm `optional/ingress.yaml` vào danh sách `resources` của Kustomization phù hợp hoặc quản lý manifest này qua overlay riêng.
+`gitops/values/cert-manager/student.yaml` vẫn chỉ là Helm values của cert-manager, không phải nơi khai báo ClusterIssuer. Secret khóa tài khoản ACME được cert-manager tự tạo trong namespace `cert-manager` theo `privateKeySecretRef`; không tạo hoặc commit Secret này thủ công.
 
-Các manifest sử dụng annotation `cert-manager.io/cluster-issuer: letsencrypt-student`. Trước khi bật Ingress, cần có một **ClusterIssuer tên `letsencrypt-student`** hoạt động trong cluster.
+Trước khi đồng bộ các workload Ingress, cần xác nhận:
+- cert-manager và Traefik đã hoạt động.
+- Wildcard DNS trỏ đúng đến public IP của Traefik.
+- TCP 80/443 từ Internet đến Traefik được phép.
+- Secret `traefik-dashboard-auth` đã tồn tại trong namespace `traefik`.
 
-Lưu ý: `gitops/values/cert-manager/student.yaml` là Helm values của cert-manager; file này hiện không khai báo một ClusterIssuer. PR này không tạo hoặc quản lý ClusterIssuer. Hãy xác nhận issuer được provision bởi cấu hình student khác trước khi bật TLS.
+Các Kustomization của Airflow, Feast, MLflow, Ray và Serving hiện đã tham chiếu `base/optional/ingress.yaml`. Khi Argo CD sync các workload, cert-manager sẽ tạo Certificate và thực hiện HTTP-01 challenge.
+
+NetworkPolicy `allow-traefik-to-acme-solver` được khai báo cho năm namespace workload, chỉ cho phép Pod Traefik truy cập Pod solver mang label `acme.cert-manager.io/http01-solver: "true"` trên TCP 8089. Đây là cổng mặc định của HTTP-01 solver; nếu cert-manager được cấu hình cổng khác, cần cập nhật policy tương ứng.
+
+**Lưu ý:** issuer đang trỏ đến Let's Encrypt Production. Khi thử nghiệm cấu hình challenge lần đầu, nên dùng ACME staging trên một issuer riêng để tránh chạm rate limit production. Có thể bổ sung email vận hành trong trường `spec.acme.email` của ClusterIssuer để nhận thông báo từ Let's Encrypt.
 
 Tạo Secret BasicAuth trước khi bật route. Sau đó kiểm tra:
 
