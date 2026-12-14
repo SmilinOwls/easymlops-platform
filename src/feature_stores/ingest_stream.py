@@ -366,8 +366,6 @@ def _get_offline_start_date():
     checkpoint (or now - TTL on the first run). It is therefore not suitable
     for the initial historical backfill when the source data is years old.
     """
-    query = F.lit(1)  # Keep Spark imports independent from SQLAlchemy helpers.
-    del query
     from sqlalchemy import text
 
     with postgres_writer.engine.connect() as connection:
