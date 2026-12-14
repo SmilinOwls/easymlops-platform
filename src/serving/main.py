@@ -1,37 +1,21 @@
 import json
-import os
 from typing import List
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response
 from online_feature_service import OnlineFeatureService
 from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-from opentelemetry.semconv.resource import ResourceAttributes
 from opentelemetry.trace import SpanKind
 from prediction_service import PredictionService
 from pydantic import BaseModel
+from serving_config import load_settings
+from telemetry import setup_telemetry
 
-import ray
 from ray import serve
 
 app = FastAPI()
 
 
-working_dir = os.path.dirname(os.path.abspath(__file__))
-
-ray.init(
-    address="auto",
-    namespace="serving",
-    runtime_env={"working_dir": working_dir},
-    log_to_driver=True,
-)
 
 
 @serve.deployment(num_replicas=1)
@@ -62,24 +46,8 @@ class APIIngress:
         self._setup_telemetry()
 
     def _setup_telemetry(self):
-        # Initialize Resource
-        resource = Resource.create({ResourceAttributes.SERVICE_NAME: "serving"})
-
-        # Initialize TracerProvider
-        trace.set_tracer_provider(TracerProvider(resource=resource))
-        otlp_span_exporter = OTLPSpanExporter(
-            endpoint="http://otel-collector:4317", insecure=True
-        )
-        span_processor = BatchSpanProcessor(otlp_span_exporter)
-        trace.get_tracer_provider().add_span_processor(span_processor)
-
-        # Initialize MeterProvider
-        metric_reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint="http://otel-collector:4317", insecure=True)
-        )
-        metrics.set_meter_provider(
-            MeterProvider(resource=resource, metric_readers=[metric_reader])
-        )
+        # Exporter chỉ bật khi có OTEL_EXPORTER_OTLP_ENDPOINT; không thì tracer/meter là no-op
+        setup_telemetry("serving-api")
 
         # Get tracer and meter
         self.tracer = trace.get_tracer(__name__)
@@ -97,6 +65,10 @@ class APIIngress:
             description="Duration of requests",
             unit="ms",
         )
+
+    @app.get("/healthz")
+    async def healthz(self):
+        return {"status": "ok"}
 
     @app.post("/predict")
     async def predict(self, requests: List[PredictionRequest]):
@@ -157,12 +129,11 @@ class APIIngress:
             )
 
 
-feature_service = OnlineFeatureService.bind(
-    feature_retrieval_url="http://feature-retrieval:8001"
-)
+# Serve app cho RayService (import_path: main:entrypoint). KHÔNG gọi ray.init/serve.start ở mức module:
+# trong cluster Serve đã chạy sẵn, gọi lại sẽ lỗi hoặc tự mở kết nối thứ hai.
+settings = load_settings()
+feature_service = OnlineFeatureService.bind(feature_retrieval_url=settings.feature_retrieval_url)
 prediction_service = PredictionService.bind(
-    model_name="purchase_prediction_model", mlflow_uri="http://mlflow_server:5000"
+    model_name=settings.model_name, mlflow_uri=settings.mlflow_uri
 )
 entrypoint = APIIngress.bind(feature_service, prediction_service)
-
-serve.start(http_options={"host": "0.0.0.0", "port": 8000})

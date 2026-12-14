@@ -1,0 +1,92 @@
+# Ray Serve trên KubeRay (RayService). Nâng cấp "zero-downtime" của KubeRay dựng một cluster mới song song khi spec
+# của cluster đổi (đổi image...): cần dư tài nguyên (xem PHASE6.md cho profile student).
+# Service do KubeRay tạo: serving-head-svc (dashboard 8265) và serving-serve-svc (HTTP Serve :8000).
+apiVersion: ray.io/v1
+kind: RayService
+metadata: { name: serving, namespace: serving }
+spec:
+  # Thời gian cho phép model load xong trước khi KubeRay coi deployment không khoẻ
+  deploymentUnhealthySecondThreshold: 600
+  serveConfigV2: |
+    applications:
+      - name: purchase_prediction
+        import_path: main:entrypoint
+        route_prefix: /
+        deployments:
+          - name: APIIngress
+            num_replicas: 2
+            ray_actor_options: { num_cpus: 0.25 }
+          - name: OnlineFeatureService
+            num_replicas: 2
+            ray_actor_options: { num_cpus: 0.25 }
+          - name: PredictionService
+            autoscaling_config:
+              min_replicas: 2
+              max_replicas: 6
+              target_ongoing_requests: 4
+            ray_actor_options: { num_cpus: 0.5 }
+  rayClusterConfig:
+    rayVersion: "2.40.0"
+    enableInTreeAutoscaling: true
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: "0.0.0.0"
+        num-cpus: "0"                 # head chỉ điều phối; replica chạy trên worker
+      template:
+        spec:
+          nodeSelector: { pool: apps }
+          containers:
+            - name: ray-head
+              image: serving-image
+              envFrom:
+                - configMapRef: { name: serving-config }
+              ports:
+                - { containerPort: 6379, name: gcs }
+                - { containerPort: 8265, name: dashboard }
+                - { containerPort: 8000, name: serve }
+              readinessProbe:
+                httpGet: { path: /-/healthz, port: 8000 }
+                initialDelaySeconds: 20
+                periodSeconds: 10
+              resources:
+                requests: { cpu: 500m, memory: 1Gi }
+                limits: { memory: 2Gi }
+              volumeMounts:
+                - { name: dshm, mountPath: /dev/shm }
+          volumes:
+            - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 512Mi } }
+    workerGroupSpecs:
+      - groupName: serve
+        replicas: 2
+        minReplicas: 2
+        maxReplicas: 6
+        rayStartParams: {}
+        template:
+          spec:
+            nodeSelector: { pool: apps }
+            topologySpreadConstraints:
+              - maxSkew: 1
+                topologyKey: topology.kubernetes.io/zone
+                whenUnsatisfiable: ScheduleAnyway
+                labelSelector: { matchLabels: { ray.io/group: serve } }
+            containers:
+              - name: ray-worker
+                image: serving-image
+                envFrom:
+                  - configMapRef: { name: serving-config }
+                resources:
+                  requests: { cpu: "1", memory: 2Gi }
+                  limits: { memory: 3Gi }
+                volumeMounts:
+                  - { name: dshm, mountPath: /dev/shm }
+            volumes:
+              - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 512Mi } }
+---
+# Đảm bảo tối thiểu 1 worker luôn sống khi nâng cấp node
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: serving-workers, namespace: serving }
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { ray.io/group: serve }

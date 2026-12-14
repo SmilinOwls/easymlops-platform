@@ -23,6 +23,7 @@ on:
           - feast
           - mlflow
           - ray
+          - serving
 
   push:
     branches: [main, prod, test]
@@ -32,6 +33,7 @@ on:
       - "src/streaming/**"
       - "src/orchestration/**"
       - "src/feature_stores/**"
+      - "src/serving"
 
 permissions:
   contents: read
@@ -115,6 +117,8 @@ jobs:
                   selected[mlflow]=true ;;
                 images/ray/*)
                   selected[ray]=true ;;
+                images/serving/*)
+                  selected[serving]=true ;;
               esac
             done <<< "$changed_files"
           fi
@@ -126,7 +130,8 @@ jobs:
             {"image":"airflow","dockerfile":"images/airflow/Dockerfile","context":"src/orchestration"},
             {"image":"feast","dockerfile":"images/feast/Dockerfile","context":"src/feature_stores"},
             {"image":"mlflow","dockerfile":"images/mlflow/Dockerfile","context":"images/mlflow"},
-            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray"}
+            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray"},
+            {"image":"serving","dockerfile":"images/serving/Dockerfile","context":"src/serving"}
           ]'
 
           matrix=$(jq -cn \
@@ -138,6 +143,7 @@ jobs:
             --arg feast "${selected[feast]}" \
             --arg mlflow "${selected[mlflow]}" \
             --arg ray "${selected[ray]}" \
+            --arg serving "${selected[serving]}" \
             '$all | map(select(
               (.image == "producer" and $producer == "true") or
               (.image == "kafka-connect" and $kafka == "true") or
@@ -146,6 +152,7 @@ jobs:
               (.image == "feast" and $feast == "true") or
               (.image == "mlflow" and $mlflow == "true") or
               (.image == "ray" and $ray == "true")
+              (.image == "serving" and $serving == "true")
             )) | {include:.}'
           )
 

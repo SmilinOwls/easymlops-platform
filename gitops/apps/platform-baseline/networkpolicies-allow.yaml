@@ -84,4 +84,35 @@ spec:
       ports:
         - { port: 8265, protocol: TCP }
         - { port: 10001, protocol: TCP }
+---
+# Feast API: Serving gọi POST /features
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-serving-to-feature-retrieval, namespace: feast }
+spec:
+  podSelector: { matchLabels: { app: feature-retrieval } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: serving } }
+      ports:
+        - { port: 8001, protocol: TCP }
+---
+# Serving: Traefik vào HTTP :8000; KubeRay operator kiểm tra dashboard/agent của RayService (8265, 52365)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-serving-ingress, namespace: serving }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
+      ports:
+        - { port: 8000, protocol: TCP }
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kuberay-system } }
+      ports:
+        - { port: 8265, protocol: TCP }
+        - { port: 52365, protocol: TCP }
 

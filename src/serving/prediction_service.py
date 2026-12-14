@@ -8,6 +8,7 @@ import xgboost as xgb
 from loguru import logger
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
+from telemetry import setup_telemetry
 
 import mlflow
 from mlflow.tracking import MlflowClient
@@ -24,6 +25,7 @@ class PredictionService:
         self.model = None
         self.category_mappings = None
         self.model_version = None
+        setup_telemetry("serving-predict")
         self.tracer = trace.get_tracer(__name__)
         # Tự nạp lại khi alias "current" trỏ sang version mới (trước đây phải restart thủ công)
         self.reload_interval = float(os.getenv("MODEL_RELOAD_INTERVAL_SECONDS", "60"))
@@ -129,14 +131,9 @@ class PredictionService:
 
                     logger.debug(f"DataFrame dtypes after conversion: {df.dtypes}")
 
-                    dmatrix = xgb.DMatrix(
-                        df,
-                        enable_categorical=True,
-                        feature_types=[
-                            "c" if col in categorical_cols else "q"
-                            for col in df.columns
-                        ],
-                    )
+                    # Huấn luyện mã hoá danh mục thành số nguyên (label encoding) và KHÔNG bật categorical
+                    # nên DMatrix cũng phải là số thường; khai báo "c" ở đây làm model hiểu 0..N là danh mục.
+                    dmatrix = xgb.DMatrix(df)
 
                 with self.tracer.start_span("model_predict") as predict_span:
                     predictions = model.predict(dmatrix)

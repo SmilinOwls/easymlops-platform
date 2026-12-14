@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [rayservice.yaml]
+generatorOptions: { disableNameSuffixHash: true }
+configMapGenerator:
+  - name: serving-config
+    namespace: serving
+    literals:
+      - FEATURE_RETRIEVAL_URL=http://feature-retrieval.feast.svc:8001
+      - MODEL_NAME=purchase_prediction_model
+      - MLFLOW_TRACKING_URI=http://mlflow.mlflow.svc:5000
+      - MODEL_RELOAD_INTERVAL_SECONDS=60
+      - FEATURE_REQUEST_TIMEOUT=5
+      # Bật telemetry khi SigNoz có mặt (overlay prod/test), ví dụ:
+      # - OTEL_EXPORTER_OTLP_ENDPOINT=http://signoz-otel-collector.observability.svc:4317

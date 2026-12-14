@@ -1,0 +1,37 @@
+# Student: chỉ head (2 CPU logic) chạy cả Serve replica, 1 replica mỗi deployment, đặt trên node data.
+# Cluster Ray huấn luyện (ns ray) phải được tạm dừng trước (PHASE6.md mục 3).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+images:
+  - name: serving-image
+    newName: easymlopsstudent8v9tw.azurecr.io/easymlops/serving
+    newTag: CHANGE_ME_IMAGE_TAG
+patches:
+  - target: { kind: PodDisruptionBudget, name: serving-workers }
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata: { name: serving-workers }
+  - target: { kind: RayService, name: serving }
+    patch: |-
+      - op: replace
+        path: /spec/serveConfigV2
+        value: |
+          applications:
+            - name: purchase_prediction
+              import_path: main:entrypoint
+              route_prefix: /
+              deployments:
+                - { name: APIIngress, num_replicas: 1, ray_actor_options: { num_cpus: 0.1 } }
+                - { name: OnlineFeatureService, num_replicas: 1, ray_actor_options: { num_cpus: 0.1 } }
+                - { name: PredictionService, num_replicas: 1, ray_actor_options: { num_cpus: 0.2 } }
+      - { op: replace, path: /spec/rayClusterConfig/enableInTreeAutoscaling, value: false }
+      - { op: replace, path: /spec/rayClusterConfig/workerGroupSpecs, value: [] }
+      - { op: replace, path: /spec/rayClusterConfig/headGroupSpec/rayStartParams/num-cpus, value: "2" }
+      - { op: add, path: /spec/rayClusterConfig/headGroupSpec/rayStartParams/object-store-memory, value: "104857600" }
+      - { op: replace, path: /spec/rayClusterConfig/headGroupSpec/template/spec/nodeSelector, value: { pool: data } }
+      - { op: add, path: /spec/rayClusterConfig/headGroupSpec/template/spec/tolerations, value: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }] }
+      - { op: replace, path: /spec/rayClusterConfig/headGroupSpec/template/spec/containers/0/resources, value: { requests: { cpu: 250m, memory: 1536Mi }, limits: { memory: 3Gi } } }
+      - { op: replace, path: /spec/rayClusterConfig/headGroupSpec/template/spec/volumes/0/emptyDir/sizeLimit, value: 256Mi }

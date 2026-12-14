@@ -1,0 +1,17 @@
+# TÙY CHỌN, chưa nằm trong kustomization. Endpoint /predict hiện KHÔNG có xác thực: đặt sau oauth2-proxy / API gateway
+# hoặc giới hạn nguồn truy cập trước khi mở ra Internet. Student: dùng `kubectl port-forward svc/serving-serve-svc 8000`.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: serving
+  namespace: serving
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod     # cần ClusterIssuer; bỏ dòng này và khối tls nếu chưa có
+spec:
+  ingressClassName: traefik
+  tls: [{ hosts: [serving.example.com], secretName: serving-tls }]
+  rules:
+    - host: serving.example.com
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: serving-serve-svc, port: { number: 8000 } } } }

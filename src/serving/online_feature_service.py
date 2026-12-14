@@ -1,17 +1,22 @@
 from typing import Any, Dict
 
 import requests
+import os
+
 from loguru import logger
 from ray import serve
 from opentelemetry import trace
 from opentelemetry.propagate import inject
 from opentelemetry.trace import SpanKind
+from telemetry import setup_telemetry
 
 
 @serve.deployment(num_replicas=1)
 class OnlineFeatureService:
     def __init__(self, feature_retrieval_url: str):
+        setup_telemetry("serving-features")
         self.feature_retrieval_url = feature_retrieval_url
+        self.timeout = float(os.getenv("FEATURE_REQUEST_TIMEOUT", "5"))
         self.tracer = trace.get_tracer(__name__)
 
     def __call__(self, user_id: int, product_id: int) -> Dict[str, Any]:
@@ -36,7 +41,9 @@ class OnlineFeatureService:
                     f"{self.feature_retrieval_url}/features",
                     json={"user_id": user_id, "product_id": product_id},
                     headers=headers,
+                    timeout=self.timeout,  # trước đây không có timeout: Feast chậm làm treo cả request
                 )
+                response.raise_for_status()  # trước đây lỗi 4xx/5xx vẫn bị coi là "features"
                 feature_vector = response.json()
 
                 logger.info(
