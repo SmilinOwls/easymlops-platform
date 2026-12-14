@@ -5,7 +5,8 @@ service:
   annotations:
     service.beta.kubernetes.io/azure-load-balancer-health-probe-request-path: /ping
 ports:
-  web: { redirections: { entryPoint: { to: websecure, scheme: https } } }
+  web: { redirections: { entryPoint: { to: websecure, scheme: https, permanent: true } } }
 ingressClass: { enabled: true, isDefaultClass: true }
 providers:
   kubernetesIngress: { enabled: true }
+  kubernetesCRD: { enabled: true }

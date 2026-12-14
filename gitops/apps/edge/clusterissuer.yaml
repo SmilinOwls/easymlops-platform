@@ -1,0 +1,15 @@
+# ClusterIssuer Let's Encrypt production dùng HTTP-01 qua Traefik.
+# Email ACME là tùy chọn; nên bổ sung email vận hành thực tế để nhận thông báo hết hạn/chính sách.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-student
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-student-account-key-prod
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: traefik

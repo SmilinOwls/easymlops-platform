@@ -16,6 +16,7 @@ spec:
           - list:
               elements:
                 - { app: platform-baseline, path: gitops/apps/platform-baseline, namespace: kube-system }
+                - { app: edge, path: gitops/apps/edge, namespace: traefik }
                 - { app: kafka, path: gitops/apps/kafka/overlays/ENV, namespace: kafka }
                 - { app: flink, path: gitops/apps/flink/overlays/ENV, namespace: flink }
                 - { app: db-bootstrap, path: gitops/apps/db-bootstrap/overlays/ENV, namespace: db-bootstrap }
