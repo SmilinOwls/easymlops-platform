@@ -6,10 +6,10 @@ configMapGenerator:
   - name: feast-config
     namespace: feast
     literals:
-      - PG_HOST=CHANGE_ME_PG_HOST
+      - PG_HOST=CHANGE_ME_PG_HOST            # template feature_store.yaml
       - REDIS_HOST=redis
-      - PGSSLMODE=require
-      - POSTGRES_HOST=CHANGE_ME_PG_HOST
+      - PGSSLMODE=require                      # Azure Postgres bắt buộc SSL (libpq)
+      - POSTGRES_HOST=CHANGE_ME_PG_HOST        # ingest_stream.py / feature_tables.py
       - POSTGRES_PORT=5432
       - POSTGRES_DB=dwh
       - POSTGRES_SCHEMA=feature_store
