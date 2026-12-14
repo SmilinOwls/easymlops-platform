@@ -2,6 +2,8 @@
 
 Nền tảng sử dụng Traefik làm điểm vào HTTP(S) công khai duy nhất. Bản ghi DNS wildcard trỏ đến LoadBalancer của Traefik; các đối tượng Ingress định tuyến request đến những Service kiểu ClusterIP trong cluster.
 
+Các manifest Ingress nằm trong thư mục `optional/` và không được tham chiếu bởi Kustomization mặc định. Chúng không được triển khai tự động.
+
 ## 1. Cấu hình DNS
 
 Tạo bản ghi **A wildcard** tại nhà cung cấp DNS:
@@ -44,8 +46,8 @@ htpasswd -nB USERNAME > users
 Tạo Secret trực tiếp trong cluster từ file local vừa tạo:
 
 ```bash
-kubectl create secret generic traefik-dashboard-auth \\
-  --namespace traefik \\
+kubectl create secret generic traefik-dashboard-auth \\\
+  --namespace traefik \\\
   --from-file=users=./users
 rm -f users
 ```
@@ -58,26 +60,30 @@ Nếu Secret đã tồn tại và cần cập nhật, chạy lệnh sau trước
 kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-file=users=./users --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Middleware dùng chung của Traefik có tên `dashboard-auth` và tham chiếu đến Secret này. Tất cả các Ingress công khai được bổ sung trong thay đổi này đều sử dụng middleware đó.
+Middleware dùng chung của Traefik có tên `dashboard-auth` và tham chiếu đến Secret này. Các Ingress optional sử dụng middleware đó để yêu cầu BasicAuth.
 
-## 3. Triển khai và đồng bộ Argo CD
+## 3. Bật một Ingress optional
 
-Sau khi PR được merge, để Argo CD đồng bộ các ứng dụng `traefik`, `edge`, `airflow-support`, `feast`, `mlflow`, `ray` và `serving`.
+Chọn manifest trong thư mục `optional/` tương ứng với ứng dụng. Không đưa manifest vào Kustomization mặc định nếu chưa muốn expose dịch vụ.
 
-Hãy tạo Secret BasicAuth trước khi kiểm tra các route Ingress.
+Ví dụ, để bật Airflow, thêm `optional/ingress.yaml` vào danh sách `resources` của Kustomization phù hợp hoặc quản lý manifest này qua overlay riêng.
 
-Kiểm tra trạng thái triển khai và chứng chỉ:
+Các manifest sử dụng annotation `cert-manager.io/cluster-issuer: letsencrypt-student`. Trước khi bật Ingress, cần có một **ClusterIssuer tên `letsencrypt-student`** hoạt động trong cluster.
+
+Lưu ý: `gitops/values/cert-manager/student.yaml` là Helm values của cert-manager; file này hiện không khai báo một ClusterIssuer. PR này không tạo hoặc quản lý ClusterIssuer. Hãy xác nhận issuer được provision bởi cấu hình student khác trước khi bật TLS.
+
+Tạo Secret BasicAuth trước khi bật route. Sau đó kiểm tra:
 
 ```bash
 kubectl get pods,svc -n traefik
 kubectl get ingress -A
-kubectl get clusterissuer letsencrypt-prod
+kubectl get clusterissuer letsencrypt-student
 kubectl get certificates -A
 kubectl get certificaterequests -A
 kubectl get challenges -A
 ```
 
-Kết quả mong đợi:
+Kết quả mong đợi sau khi Ingress được bật và issuer sẵn sàng:
 
 - Request từ trình duyệt chưa xác thực nhận HTTP 401 và hiển thị hộp thoại yêu cầu BasicAuth.
 - Request đã xác thực được chuyển đến Service tương ứng trong cluster qua HTTPS.
