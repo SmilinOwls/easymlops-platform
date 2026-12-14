@@ -38,18 +38,19 @@ A wildcard DNS record is not the same as a wildcard TLS certificate. cert-manage
 Create a bcrypt htpasswd file locally. Replace the username and enter a strong password when prompted:
 
 ```bash
-htpasswd -nB USERNAME
+htpasswd -nB USERNAME > users
 ```
 
-Copy the complete output (including the bcrypt hash) and create the Secret directly in the cluster:
+Create the Secret directly in the cluster from that local file:
 
 ```bash
 kubectl create secret generic traefik-dashboard-auth \
   --namespace traefik \
-  --from-literal=users='USERNAME:$2y$...'
+  --from-file=users=./users
+rm -f users
 ```
 
-Do not commit the htpasswd output, Secret manifest, password, or hash to Git. If the Secret already exists, update it with `kubectl create secret ... --dry-run=client -o yaml | kubectl apply -f -`.
+Do not commit the htpasswd output, local `users` file, Secret manifest, password, or hash to Git. If the Secret already exists, use `kubectl create secret generic traefik-dashboard-auth --namespace traefik --from-file=users=./users --dry-run=client -o yaml | kubectl apply -f -` before deleting the local file.
 
 The shared Traefik Middleware `dashboard-auth` references this Secret. All public Ingress routes in this change use that middleware.
 
