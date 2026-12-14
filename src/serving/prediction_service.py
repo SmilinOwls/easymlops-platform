@@ -5,7 +5,8 @@ from typing import Dict, List
 
 import pandas as pd
 import xgboost as xgb
-from loguru import logger
+import logging
+logger = logging.getLogger(__name__)
 from opentelemetry import trace
 from opentelemetry.trace import SpanKind
 from telemetry import setup_telemetry

@@ -3,7 +3,8 @@ from typing import Any, Dict
 import requests
 import os
 
-from loguru import logger
+import logging
+logger = logging.getLogger(__name__)
 from ray import serve
 from opentelemetry import trace
 from opentelemetry.propagate import inject
