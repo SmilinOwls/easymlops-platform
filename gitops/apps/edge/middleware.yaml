@@ -1,5 +1,5 @@
-# Shared BasicAuth middleware. The referenced Secret is created out-of-band;
-# credentials must never be stored in Git.
+# Middleware BasicAuth dùng chung. Secret được tạo trực tiếp trong cluster;
+# tuyệt đối không lưu thông tin xác thực trong Git.
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
