@@ -1,4 +1,4 @@
-# Explicit cross-namespace access. Add rules when introducing new workloads (for example, Airflow to Kafka).
+# Quy định truy cập liên namespace một cách tường minh. Bổ sung luật khi thêm workload mới (ví dụ: Airflow truy cập Kafka).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-kafka-clients, namespace: kafka }
@@ -15,7 +15,7 @@ spec:
         - { port: 9092, protocol: TCP }
         - { port: 9093, protocol: TCP }
 ---
-# Allow Traefik to reach HTTP endpoints exposed through Ingress.
+# Cho phép Traefik truy cập các HTTP endpoint được công bố qua Ingress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-traefik-to-airflow, namespace: airflow }
@@ -64,7 +64,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8265 }
 ---
-# Allow Traefik to reach the Ray Serve HTTP endpoint.
+# Cho phép Traefik truy cập HTTP endpoint của Ray Serve.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-traefik-to-serving, namespace: serving }
@@ -77,7 +77,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8000 }
 ---
-# Allow OTLP traffic to the SigNoz collector from serving, Airflow, Ray, Flink, Feast, and MLflow.
+# Cho phép các workload serving, Airflow, Ray, Flink, Feast và MLflow gửi OTLP đến SigNoz Collector.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-otlp, namespace: observability }
@@ -93,8 +93,8 @@ spec:
         - { port: 4317, protocol: TCP }
         - { port: 4318, protocol: TCP }
 ---
-# ClickHouse (default user without a password) only accepts traffic from the observability namespace via allow-same-namespace.
-# Traefik can access the UI through Ingress.
+# ClickHouse (mặc định không đặt mật khẩu cho user) chỉ nhận traffic từ namespace observability thông qua allow-same-namespace.
+# Traefik có thể truy cập giao diện thông qua Ingress.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ingress-controller, namespace: observability }
@@ -105,7 +105,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
 ---
-# Allow the Flink Operator (namespace flink-operator) to call the JobManager REST API.
+# Cho phép Flink Operator (namespace flink-operator) gọi REST API của JobManager.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-flink-operator, namespace: flink }
@@ -116,7 +116,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink-operator } }
 ---
-# MLflow (namespace mlflow): Ray logs runs/metrics/models, Airflow registers models, and Serving loads models (Phase 6).
+# MLflow (namespace mlflow): Ray ghi run/metrics/model, Airflow đăng ký model và Serving tải model (Phase 6).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-mlflow-clients, namespace: mlflow }
@@ -131,7 +131,7 @@ spec:
       ports:
         - { port: 5000, protocol: TCP }
 ---
-# Ray (namespace ray): Airflow submits jobs through dashboard port 8265; Serving uses client port 10001 (Phase 6).
+# Ray (namespace ray): Airflow gửi job qua dashboard port 8265; Serving dùng client port 10001 (Phase 6).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ray-clients, namespace: ray }
@@ -147,7 +147,7 @@ spec:
         - { port: 8265, protocol: TCP }
         - { port: 10001, protocol: TCP }
 ---
-# Feast API: Serving calls POST /features.
+# Feast API: Serving gọi POST /features.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-to-feature-retrieval, namespace: feast }
@@ -160,7 +160,7 @@ spec:
       ports:
         - { port: 8001, protocol: TCP }
 ---
-# Serving: Traefik reaches HTTP port 8000; the KubeRay operator checks the RayService dashboard/agent (8265, 52365).
+# Serving: Traefik truy cập HTTP port 8000; KubeRay operator kiểm tra RayService dashboard/agent (8265, 52365).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-ingress, namespace: serving }
