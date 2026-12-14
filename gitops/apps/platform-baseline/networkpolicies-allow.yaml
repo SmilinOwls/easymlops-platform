@@ -1,19 +1,88 @@
-# Mở tường minh giữa các namespace. Thêm rule khi thêm workload (Airflow->Kafka...).
+# Explicit cross-namespace ingress from Traefik to the externally routed applications.
+# Ports are restricted to each application's HTTP listener.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: { name: allow-kafka-clients, namespace: kafka }
+metadata:
+  name: allow-traefik-to-airflow
+  namespace: airflow
 spec:
-  podSelector: { matchLabels: { strimzi.io/cluster: tracking } }
+  podSelector: {}
   policyTypes: [Ingress]
   ingress:
     - from:
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink } }
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: producer } }
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: feast } }
-        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: strimzi-system } }
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
       ports:
-        - { port: 9092, protocol: TCP }
-        - { port: 9093, protocol: TCP }
+        - { protocol: TCP, port: 8080 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-mlflow
+  namespace: mlflow
+spec:
+  podSelector:
+    matchLabels: { app: mlflow }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - { protocol: TCP, port: 5000 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-feast
+  namespace: feast
+spec:
+  podSelector:
+    matchLabels: { app: feature-retrieval }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - { protocol: TCP, port: 8001 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-ray-dashboard
+  namespace: ray
+spec:
+  podSelector:
+    matchLabels: { ray.io/node-type: head }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - { protocol: TCP, port: 8265 }
+---
+# Traefik is allowed to reach Ray Serve's HTTP endpoint.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-serving
+  namespace: serving
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - { protocol: TCP, port: 8000 }
 ---
 # OTLP vào SigNoz collector từ serving/airflow/ray/flink
 apiVersion: networking.k8s.io/v1
@@ -116,4 +185,3 @@ spec:
         - { port: 8000, protocol: TCP }
         - { port: 8265, protocol: TCP }
         - { port: 52365, protocol: TCP }
-

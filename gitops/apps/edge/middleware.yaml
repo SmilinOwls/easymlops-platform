@@ -1,0 +1,11 @@
+# Shared BasicAuth middleware. The referenced Secret is created out-of-band;
+# credentials must never be stored in Git.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: dashboard-auth
+  namespace: traefik
+spec:
+  basicAuth:
+    secret: traefik-dashboard-auth
+    removeHeader: true

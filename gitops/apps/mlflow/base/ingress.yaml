@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mlflow
+  namespace: mlflow
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.middlewares: traefik-dashboard-auth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [mlflow.tungo232.dpdns.org]
+      secretName: mlflow-domain-tls
+  rules:
+    - host: mlflow.tungo232.dpdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mlflow
+                port:
+                  number: 5000
