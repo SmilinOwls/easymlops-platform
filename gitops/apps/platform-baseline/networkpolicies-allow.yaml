@@ -1,4 +1,4 @@
-# Quy định truy cập liên namespace một cách tường minh. Bổ sung luật khi thêm workload mới (ví dụ: Airflow truy cập Kafka).
+# Mở tường minh giữa các namespace. Thêm rule khi thêm workload (Airflow->Kafka...).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-kafka-clients, namespace: kafka }
@@ -93,8 +93,8 @@ spec:
         - { port: 4317, protocol: TCP }
         - { port: 4318, protocol: TCP }
 ---
-# ClickHouse (mặc định không đặt mật khẩu cho user) chỉ nhận traffic từ namespace observability thông qua allow-same-namespace.
-# Traefik có thể truy cập giao diện thông qua Ingress.
+# ClickHouse (user default không mật khẩu) chỉ nhận từ chính namespace observability: đã có allow-same-namespace.
+# Traefik được vào các UI qua Ingress
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ingress-controller, namespace: observability }
@@ -105,7 +105,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: traefik } }
 ---
-# Cho phép Flink Operator (namespace flink-operator) gọi REST API của JobManager.
+# Flink Operator (ns flink-operator) gọi REST của JobManager
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-flink-operator, namespace: flink }
@@ -116,7 +116,7 @@ spec:
     - from:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: flink-operator } }
 ---
-# MLflow (namespace mlflow): Ray ghi run/metrics/model, Airflow đăng ký model và Serving tải model (Phase 6).
+# MLflow (ns mlflow): Ray ghi run/metrics/model, Airflow đăng ký model, Serving (Giai đoạn 6) nạp model
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-mlflow-clients, namespace: mlflow }
@@ -131,7 +131,7 @@ spec:
       ports:
         - { port: 5000, protocol: TCP }
 ---
-# Ray (namespace ray): Airflow gửi job qua dashboard port 8265; Serving dùng client port 10001 (Phase 6).
+# Ray (ns ray): Airflow gửi job qua dashboard 8265; Serving dùng client 10001 (Giai đoạn 6)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-ray-clients, namespace: ray }
@@ -147,7 +147,7 @@ spec:
         - { port: 8265, protocol: TCP }
         - { port: 10001, protocol: TCP }
 ---
-# Feast API: Serving gọi POST /features.
+# Feast API: Serving gọi POST /features
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-to-feature-retrieval, namespace: feast }
@@ -160,7 +160,7 @@ spec:
       ports:
         - { port: 8001, protocol: TCP }
 ---
-# Serving: Traefik truy cập HTTP port 8000; KubeRay operator kiểm tra RayService dashboard/agent (8265, 52365).
+# Serving: Traefik vào HTTP :8000; KubeRay operator kiểm tra dashboard/agent của RayService (8265, 52365)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: allow-serving-ingress, namespace: serving }
