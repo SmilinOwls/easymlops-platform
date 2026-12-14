@@ -10,10 +10,10 @@ metadata:
 spec:
   ingressClassName: traefik
   tls:
-    - hosts: [airflow-support.tungo232.dpdns.org]
-      secretName: airflow-support-domain-tls
+    - hosts: [airflow.tungo232.dpdns.org]
+      secretName: airflow-domain-tls
   rules:
-    - host: airflow-support.tungo232.dpdns.org
+    - host: airflow.tungo232.dpdns.org
       http:
         paths:
           - path: /
