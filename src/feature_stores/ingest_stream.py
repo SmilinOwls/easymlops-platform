@@ -4,7 +4,7 @@ import threading
 import time
 import warnings
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import pyspark.sql.functions as F
@@ -358,19 +358,77 @@ ingestion_config = SparkProcessorConfig(
 )
 
 
+def _get_offline_start_date():
+    """
+    Return the earliest event timestamp in the Feast offline table.
+
+    materialize_incremental() only starts at the previous materialization
+    checkpoint (or now - TTL on the first run). It is therefore not suitable
+    for the initial historical backfill when the source data is years old.
+    """
+    from sqlalchemy import text
+
+    with postgres_writer.engine.connect() as connection:
+        earliest = connection.execute(
+            text(
+                "SELECT MIN(event_timestamp) "
+                "FROM feature_store.streaming_features"
+            )
+        ).scalar_one_or_none()
+
+    if earliest is None:
+        return None
+
+    # PostgreSQL TIMESTAMP WITHOUT TIME ZONE values in this dataset represent UTC.
+    if earliest.tzinfo is None:
+        earliest = earliest.replace(tzinfo=timezone.utc)
+    return earliest.astimezone(timezone.utc)
+
+
 def run_materialization():
     """
-    Runs Feast materialize_incremental every hour, to sync
-    data from offline to online store for historical completeness.
+    Backfill the complete offline history once, then materialize incrementally
+    every hour. Re-running the backfill after a pod restart is idempotent for
+    Feast online keys and prevents a lost checkpoint from hiding old features.
     """
+    # Do not start the hourly incremental loop until the historical backfill
+    # succeeds. Retry periodically if PostgreSQL or Redis is temporarily down.
     while True:
         try:
-            logger.info("Starting materialization job...")
-            store.materialize_incremental(end_date=datetime.utcnow())
-            logger.info("Materialization completed successfully.")
-        except Exception as e:
-            logger.error(f"Materialization failed: {e}")
-        # Sleep 1 hour
+            start_date = _get_offline_start_date()
+            if start_date is None:
+                logger.warning(
+                    "Offline feature table is empty; skipping historical backfill."
+                )
+            else:
+                end_date = datetime.now(timezone.utc)
+                logger.info(
+                    "Starting full historical materialization for streaming_features "
+                    f"from {start_date.isoformat()} to {end_date.isoformat()}."
+                )
+                store.materialize(
+                    start_date=start_date,
+                    end_date=end_date,
+                    feature_views=["streaming_features"],
+                )
+                logger.info("Historical feature materialization completed.")
+            break
+        except Exception:
+            logger.exception(
+                "Historical materialization failed; retrying in 5 minutes."
+            )
+            time.sleep(300)
+
+    while True:
+        try:
+            logger.info("Starting incremental materialization job...")
+            store.materialize_incremental(
+                end_date=datetime.now(timezone.utc),
+                feature_views=["streaming_features"],
+            )
+            logger.info("Incremental materialization completed successfully.")
+        except Exception:
+            logger.exception("Incremental materialization failed.")
         time.sleep(3600)
 
 
