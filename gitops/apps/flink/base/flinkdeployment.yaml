@@ -35,15 +35,15 @@ spec:
       labels: { azure.workload.identity/use: "true" }
     spec:
       affinity:
-      nodeAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          nodeSelectorTerms:
-            - matchExpressions:
-                - key: pool
-                  operator: In
-                  values:
-                    - data
-                    - apps
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: pool
+                    operator: In
+                    values:
+                      - data
+                      - apps
       tolerations: [{ key: workload, operator: Equal, value: data, effect: NoSchedule }]
       containers:
         - name: flink-main-container
