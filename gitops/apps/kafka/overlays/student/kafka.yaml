@@ -22,14 +22,14 @@ spec:
       auto.create.topics.enable: false
       num.partitions: 3
   entityOperator:
-    # Operator chỉ quản lý một broker và số topic nhỏ trong môi trường student.
+    # Operator quản lý một broker và số topic nhỏ trong môi trường student.
     topicOperator:
       resources:
-        requests: { cpu: 25m, memory: 128Mi }
+        requests: { cpu: 10m, memory: 64Mi }
         limits: { cpu: 250m, memory: 192Mi }
     userOperator:
       resources:
-        requests: { cpu: 25m, memory: 128Mi }
+        requests: { cpu: 10m, memory: 64Mi }
         limits: { cpu: 250m, memory: 192Mi }
 ---
 apiVersion: kafka.strimzi.io/v1beta2
@@ -47,7 +47,7 @@ spec:
       - { id: 0, type: persistent-claim, size: 20Gi, class: managed-csi, deleteClaim: true }
   # Một broker KRaft chạy trên node data 8GiB, giới hạn heap JVM ở 512Mi.
   resources:
-    # request thấp (scheduler chỉ xét request); limit cao để broker vẫn bùng CPU khi cần. Đo thực tế: kubectl top pod -n kafka
+    # Broker đã request sát mức heap JVM; giữ 512Mi để tránh memory pressure và OOM.
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: "1500m", memory: 1280Mi }
   jvmOptions: { "-Xms": 384m, "-Xmx": 512m }

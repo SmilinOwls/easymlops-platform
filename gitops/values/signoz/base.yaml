@@ -3,3 +3,14 @@ global:
 clickhouse:
   # ClickHouse 'default' user không được mở ra ngoài namespace (xem NetworkPolicy ở platform-baseline)
   persistence: { enabled: true }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 2Gi }
+  zookeeper:
+    resources:
+      requests: { cpu: 50m, memory: 128Mi }
+      limits: { cpu: 300m, memory: 512Mi }
+signoz:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 750m, memory: 1Gi }

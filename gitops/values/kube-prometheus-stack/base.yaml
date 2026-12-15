@@ -9,7 +9,7 @@ prometheusOperator:
   admissionWebhooks:
     enabled: false
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
+    requests: { cpu: 25m, memory: 64Mi }
     limits: { memory: 256Mi }
 prometheus:
   enabled: true
@@ -20,7 +20,7 @@ prometheus:
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     resources:
-      requests: { cpu: 200m, memory: 512Mi }
+      requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 1Gi }
     storageSpec:
       volumeClaimTemplate:
@@ -41,7 +41,7 @@ grafana:
     accessModes: ["ReadWriteOnce"]
     size: 2Gi
   resources:
-    requests: { cpu: 100m, memory: 128Mi }
+    requests: { cpu: 25m, memory: 64Mi }
     limits: { memory: 384Mi }
   defaultDashboardsEnabled: true
   sidecar:
@@ -52,7 +52,7 @@ grafana:
 kube-state-metrics:
   enabled: true
   resources:
-    requests: { cpu: 50m, memory: 64Mi }
+    requests: { cpu: 10m, memory: 32Mi }
     limits: { memory: 128Mi }
 prometheus-node-exporter:
   enabled: true
