@@ -1,25 +1,27 @@
 {
   "uid": "easymlops-ray-serving-ops",
-  "title": "EasyMLOps - Ray and Serve Operations",
+  "title": "EasyMLOps - Ray Serve Operations",
   "tags": [
     "easymlops",
-    "data-platform",
+    "ray-serve",
+    "inference",
     "serving"
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
     "to": "now"
   },
-  "description": "Ray Train (ray) and Ray Serve (serving) pod health, CPU/memory pressure, restarts and scheduling signals from Kubernetes metrics. Ray application metrics require scraping Ray's metrics endpoint.",
+  "description": "Ray Serve application and inference observability for purchase_prediction. Serve metrics are scraped from the Ray head Pod via PodMonitor; Kubernetes metrics cover head resource pressure. Quantiles require histogram buckets and are empty until traffic is received.",
   "panels": [
     {
       "id": 1,
-      "title": "CPU usage by pod",
+      "title": "HTTP requests / second",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -33,14 +35,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=~\"ray|serving\",container!=\"\",image!=\"\"}[$__rate_interval]))",
-          "legendFormat": "{{pod}}",
+          "expr": "sum(rate(ray_serve_num_http_requests_total{application=\"purchase_prediction\"}[5m]))",
+          "legendFormat": "total",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "cores",
+          "unit": "reqps",
           "decimals": 2
         },
         "overrides": []
@@ -58,8 +60,9 @@
     },
     {
       "id": 2,
-      "title": "Memory working set by pod",
+      "title": "HTTP error rate",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -73,14 +76,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=~\"ray|serving\",container!=\"\",image!=\"\"})",
-          "legendFormat": "{{pod}}",
+          "expr": "100 * sum(rate(ray_serve_num_http_error_requests_total{application=\"purchase_prediction\"}[5m])) / clamp_min(sum(rate(ray_serve_num_http_requests_total{application=\"purchase_prediction\"}[5m])), 1e-9)",
+          "legendFormat": "error %",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
+          "unit": "percent",
           "decimals": 2
         },
         "overrides": []
@@ -98,8 +101,9 @@
     },
     {
       "id": 3,
-      "title": "Container restarts (1h)",
+      "title": "End-to-end latency P50",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 0,
         "y": 7,
@@ -113,14 +117,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod, container) (increase(kube_pod_container_status_restarts_total{namespace=~\"ray|serving\",pod!=\"\"}[1h]))",
-          "legendFormat": "{{pod}} / {{container}}",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(ray_serve_http_request_latency_ms_bucket{application=\"purchase_prediction\"}[5m])))",
+          "legendFormat": "P50",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "ms",
           "decimals": 2
         },
         "overrides": []
@@ -138,8 +142,9 @@
     },
     {
       "id": 4,
-      "title": "Pod readiness",
+      "title": "End-to-end latency P95",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 12,
         "y": 7,
@@ -153,14 +158,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (pod) (kube_pod_status_ready{namespace=~\"ray|serving\",pod!=\"\",condition=\"true\"})",
-          "legendFormat": "{{pod}}",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ray_serve_http_request_latency_ms_bucket{application=\"purchase_prediction\"}[5m])))",
+          "legendFormat": "P95",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "ms",
           "decimals": 2
         },
         "overrides": []
@@ -178,8 +183,9 @@
     },
     {
       "id": 5,
-      "title": "Pods by phase",
+      "title": "End-to-end latency P99",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 0,
         "y": 14,
@@ -193,8 +199,49 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (phase) (kube_pod_status_phase{namespace=~\"ray|serving\",pod!=\"\"} == 1)",
-          "legendFormat": "{{phase}}",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ray_serve_http_request_latency_ms_bucket{application=\"purchase_prediction\"}[5m])))",
+          "legendFormat": "P99",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Ongoing HTTP requests",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(ray_serve_num_ongoing_http_requests)",
+          "legendFormat": "proxy requests",
           "range": true
         }
       ],
@@ -217,49 +264,10 @@
       }
     },
     {
-      "id": 6,
-      "title": "CPU throttling ratio",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 14,
-        "w": 12,
-        "h": 7
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "100 * sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{namespace=~\"ray|serving\",container!=\"\",image!=\"\"}[$__rate_interval])) / clamp_min(sum by (pod) (rate(container_cpu_cfs_periods_total{namespace=\"serving\",container!=\"\",image!=\"\"}[$__rate_interval])), 1)",
-          "legendFormat": "{{pod}}",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
       "id": 7,
-      "title": "Container memory limit utilization",
+      "title": "Queued requests by deployment",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 0,
         "y": 21,
@@ -273,14 +281,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum by (pod,container) (container_memory_working_set_bytes{namespace=~\"ray|serving\",container!=\"\",image!=\"\"}) / clamp_min(sum by (pod,container) (kube_pod_container_resource_limits{namespace=\"serving\",container!=\"\",image!=\"\",resource=\"memory\",unit=\"byte\"}),1)",
-          "legendFormat": "{{pod}} / {{container}}",
+          "expr": "sum by (deployment) (ray_serve_deployment_queued_queries{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "percent",
+          "unit": "short",
           "decimals": 2
         },
         "overrides": []
@@ -298,8 +306,9 @@
     },
     {
       "id": 8,
-      "title": "Pending pods",
+      "title": "Ongoing requests at replicas",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 12,
         "y": 21,
@@ -313,8 +322,8 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(kube_pod_status_phase{namespace=~\"ray|serving\",pod!=\"\",phase=\"Pending\"} == 1)",
-          "legendFormat": "pending",
+          "expr": "sum by (deployment) (ray_serve_num_ongoing_requests_at_replicas{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
           "range": true
         }
       ],
@@ -338,8 +347,9 @@
     },
     {
       "id": 9,
-      "title": "Pod network receive rate",
+      "title": "Replica utilization",
       "type": "timeseries",
+      "description": "",
       "gridPos": {
         "x": 0,
         "y": 28,
@@ -353,14 +363,424 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (pod) (rate(container_network_receive_bytes_total{namespace=~\"ray|serving\",pod!=\"\"}[$__rate_interval]))",
-          "legendFormat": "{{pod}}",
+          "expr": "avg by (deployment) (ray_serve_replica_utilization_percent{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "Bps",
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Autoscaler target replicas",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (deployment) (ray_serve_autoscaling_target_replicas{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "title": "Autoscaler desired replicas",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (deployment) (ray_serve_autoscaling_desired_replicas{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "Serve deployment status",
+      "type": "timeseries",
+      "description": "Status: 1=DEPLOY_FAILED, 2=UNHEALTHY, 3=UPDATING, 4=UPSCALING, 5=DOWNSCALING, 6=HEALTHY.",
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (deployment) (ray_serve_deployment_status{application=\"purchase_prediction\"})",
+          "legendFormat": "{{deployment}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "Serve application status",
+      "type": "timeseries",
+      "description": "Status: 1=DEPLOY_FAILED, 2=UNHEALTHY, 3=NOT_STARTED, 4=DELETING, 5=DEPLOYING, 6=RUNNING.",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(ray_serve_application_status{application=\"purchase_prediction\"})",
+          "legendFormat": "purchase_prediction",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "title": "Replica starts (1h)",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (deployment) (increase(ray_serve_deployment_replica_starts_total{application=\"purchase_prediction\"}[1h]))",
+          "legendFormat": "{{deployment}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "Replica health-check failures (1h)",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (deployment) (increase(ray_serve_health_check_failures_total{application=\"purchase_prediction\"}[1h]))",
+          "legendFormat": "{{deployment}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "title": "Ray Serve head CPU usage",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=\"serving\",container=\"ray-head\"}[5m]))",
+          "legendFormat": "ray-head",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cores",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "title": "Ray Serve head memory working set",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(container_memory_working_set_bytes{namespace=\"serving\",container=\"ray-head\"})",
+          "legendFormat": "ray-head",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "title": "Ray Serve head memory limit utilization",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum(container_memory_working_set_bytes{namespace=\"serving\",container=\"ray-head\"}) / clamp_min(sum(kube_pod_container_resource_limits{namespace=\"serving\",container=\"ray-head\",resource=\"memory\",unit=\"byte\"}),1)",
+          "legendFormat": "ray-head",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "title": "Ray Serve head pod restarts (1h)",
+      "type": "timeseries",
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"serving\",container=\"ray-head\"}[1h]))",
+          "legendFormat": "ray-head",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
           "decimals": 2
         },
         "overrides": []
