@@ -25,7 +25,7 @@ spec:
                 - { app: mlflow, path: gitops/apps/mlflow/overlays/ENV, namespace: mlflow }
                 - { app: ray, path: gitops/apps/ray/overlays/ENV, namespace: ray }
                 - { app: serving, path: gitops/apps/serving/overlays/ENV, namespace: serving }
-                - { app: observability-dashboards, path: gitops/apps/observability/overlays/ENV, namespace: monitoring }
+                - { app: observability-dashboards, path: gitops/apps/observability-dashboards/overlays/ENV, namespace: monitoring }
   template:
     metadata:
       name: '{{.app}}-{{.metadata.labels.env}}'
