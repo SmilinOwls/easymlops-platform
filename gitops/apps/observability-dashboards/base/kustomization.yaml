@@ -1,0 +1,30 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+configMapGenerator:
+  - name: grafana-dashboard-kubernetes-cluster-health
+    files:
+      - dashboards/kubernetes-cluster-health.json
+  - name: grafana-dashboard-platform-workloads
+    files:
+      - dashboards/platform-workloads.json
+  - name: grafana-dashboard-kafka-operations
+    files:
+      - dashboards/kafka-operations.json
+  - name: grafana-dashboard-flink-operations
+    files:
+      - dashboards/flink-operations.json
+  - name: grafana-dashboard-airflow-operations
+    files:
+      - dashboards/airflow-operations.json
+  - name: grafana-dashboard-ray-serving-operations
+    files:
+      - dashboards/ray-serving-operations.json
+  - name: grafana-dashboard-feast-operations
+    files:
+      - dashboards/feast-operations.json
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
