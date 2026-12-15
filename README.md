@@ -47,7 +47,7 @@ images/                        Dockerfile kafka-connect (Debezium), flink-jobs (
 3. **Flink checkpoint** đang trên Azure Files; code cần: `set_parallelism` cấu hình được, `add_jars` theo env, và kiểm chứng `-pym src.streaming.main` với `PythonDriver`.
 4. **Postgres**: mới có admin password trong Key Vault; cần Job tạo role/user riêng cho từng DB (Airflow, MLflow, Superset, Feast).
 5. **Redis (Azure Managed Redis)**: tên thuộc tính `azurerm_managed_redis` cần xác nhận bằng `terraform validate`.
-6. **SigNoz**: values mới ở mức tối thiểu; đối chiếu với `values.yaml` của chart đã pin (và expose UI qua Ingress + Entra).
+6. **SigNoz**: ApplicationSet riêng, chỉ tạo app khi cluster có label `platform/signoz: enabled`; kiểm chứng chart values và expose UI qua Ingress + Entra trước khi bật.
 7. **Terraform CI** đang dùng 1 identity cho cả hai env: nên tách subscription/identity cho prod.
 8. Strimzi `template.pod.volumes.csi` và tên CRD field có thể khác theo phiên bản: xác nhận khi sync lần đầu.
 
@@ -70,7 +70,8 @@ Dùng `envs/student.tfvars`, `gitops/apps/*/overlays/student`, `bootstrap/root-a
 | Redis | Không dùng Azure Managed Redis; sẽ chạy Redis nhỏ trong cluster ở giai đoạn Feast |
 | Kafka | 1 node KRaft dual-role, RF=1, PVC 20Gi `managed-csi`, bỏ kafkaExporter. Không deploy Kafka Connect / Debezium (CDC là nguồn demo; Flink đọc `tracking.raw_user_behavior`) |
 | Flink | 1 TaskManager 4 slot, stateless, không PVC/HA/checkpoint |
-| SigNoz | **Bỏ** (ClickHouse + ZooKeeper quá nặng cho 8GB). Dùng `kubectl logs` / UI Argo CD; bật lại khi có node lớn hơn |
+| Grafana/Prometheus | Bật qua `kube-prometheus-stack`, retention 2 ngày, PVC Prometheus 5Gi + Grafana 1Gi; cần theo dõi RAM node apps |
+| SigNoz | Opt-in qua label `platform/signoz: enabled`; chỉ bật sau khi scale node pool vì ClickHouse + ZooKeeper tiêu tốn RAM |
 
 ## Kiểm tra trước khi apply
 ```bash
