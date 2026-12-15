@@ -4,17 +4,17 @@ images:
     tag: e5bbe330a5eba5b2a2d72b1de26465c2466bc116
 
 # Cụm student gồm 2 node B2ms (mỗi node 8GiB); Airflow được ghim vào node apps.
-# Giữ concurrency của KubernetesExecutor thấp để task pod không dùng hết RAM node.
+# Requests giữ thấp để scheduler không giữ trước RAM/CPU chưa dùng; limits vẫn bảo vệ node.
 scheduler:
   replicas: 1
   resources:
-    requests: { cpu: 200m, memory: 512Mi }
+    requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: 750m, memory: 1Gi }
 
 webserver:
   replicas: 1
   resources:
-    requests: { cpu: 100m, memory: 768Mi }
+    requests: { cpu: 50m, memory: 384Mi }
     limits: { memory: 1280Mi }
 
 triggerer:
@@ -25,7 +25,7 @@ workers:
     annotations:
       azure.workload.identity/client-id: a92f59c3-a68a-4da0-ac8a-9c37aa1e3e95
   resources:
-    requests: { cpu: 200m, memory: 512Mi }
+    requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: 1, memory: 1Gi }
 
 config:
