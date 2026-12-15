@@ -8,6 +8,21 @@ configMapGenerator:
   - name: grafana-dashboard-platform-workloads
     files:
       - dashboards/platform-workloads.json
+  - name: grafana-dashboard-kafka-operations
+    files:
+      - dashboards/kafka-operations.json
+  - name: grafana-dashboard-flink-operations
+    files:
+      - dashboards/flink-operations.json
+  - name: grafana-dashboard-airflow-operations
+    files:
+      - dashboards/airflow-operations.json
+  - name: grafana-dashboard-ray-serving-operations
+    files:
+      - dashboards/ray-serving-operations.json
+  - name: grafana-dashboard-feast-operations
+    files:
+      - dashboards/feast-operations.json
 
 generatorOptions:
   disableNameSuffixHash: true
