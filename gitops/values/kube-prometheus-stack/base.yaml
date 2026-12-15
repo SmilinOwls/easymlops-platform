@@ -1,0 +1,58 @@
+# Prometheus + Grafana + node-exporter + kube-state-metrics.
+# Môi trường Student override tài nguyên và retention trong student.yaml.
+defaultRules:
+  create: true
+alertmanager:
+  enabled: false
+prometheusOperator:
+  enabled: true
+  admissionWebhooks:
+    enabled: false
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+prometheus:
+  enabled: true
+  prometheusSpec:
+    replicas: 1
+    retention: 3d
+    retentionSize: 6GB
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: managed-csi
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 8Gi
+grafana:
+  enabled: true
+  admin:
+    existingSecret: ""
+  persistence:
+    enabled: true
+    type: pvc
+    storageClassName: managed-csi
+    accessModes: ["ReadWriteOnce"]
+    size: 2Gi
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 384Mi }
+  defaultDashboardsEnabled: true
+  sidecar:
+    dashboards:
+      enabled: true
+    datasources:
+      enabled: true
+kube-state-metrics:
+  enabled: true
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 128Mi }
+prometheus-node-exporter:
+  enabled: true
