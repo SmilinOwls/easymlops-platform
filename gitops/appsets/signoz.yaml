@@ -1,0 +1,50 @@
+# SigNoz dùng ClickHouse và ZooKeeper; chỉ tạo Application khi cluster được gắn label platform/signoz=enabled.
+# Không bật label này trên Student mặc định vì node pool hiện tại chỉ có 2 x Standard_B2ms.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: signoz
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - clusters:
+              selector:
+                matchLabels:
+                  platform/managed: "true"
+                  platform/signoz: "enabled"
+          - list:
+              elements:
+                - { app: signoz, chart: signoz, repoURL: 'https://charts.signoz.io', version: '0.69.0', namespace: observability }
+  template:
+    metadata:
+      name: '{{.app}}-{{.metadata.labels.env}}'
+      labels:
+        env: '{{.metadata.labels.env}}'
+    spec:
+      project: default
+      sources:
+        - repoURL: '{{.repoURL}}'
+          chart: '{{.chart}}'
+          targetRevision: '{{.version}}'
+          helm:
+            releaseName: '{{.app}}'
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - '$values/gitops/values/{{.app}}/base.yaml'
+              - '$values/gitops/values/{{.app}}/{{.metadata.labels.env}}.yaml'
+        - repoURL: https://github.com/SmilinOwls/easymlops-platform.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: '{{.server}}'
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry:
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 10m }
