@@ -15,7 +15,7 @@ spec:
                   platform/managed: "true"
           - list:
               elements:
-                - { app: signoz, chart: signoz, repoURL: 'https://charts.signoz.io', version: '0.69.0', namespace: observability }
+                - { app: kube-prometheus-stack, chart: kube-prometheus-stack, repoURL: 'https://prometheus-community.github.io/helm-charts', version: '69.8.2', namespace: monitoring }
   template:
     metadata:
       name: '{{.app}}-{{.metadata.labels.env}}'
@@ -28,7 +28,7 @@ spec:
           chart: '{{.chart}}'
           targetRevision: '{{.version}}'
           helm:
-            releaseName: '{{.app}}'
+            releaseName: monitoring
             ignoreMissingValueFiles: true
             valueFiles:
               - '$values/gitops/values/{{.app}}/base.yaml'

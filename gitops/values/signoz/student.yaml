@@ -1,0 +1,20 @@
+# Chỉ dùng khi đã scale cluster Student; không bật ApplicationSet label trên node pool 2 x B2ms.
+global:
+  storageClass: managed-csi
+clickhouse:
+  persistence:
+    enabled: true
+    storageClass: managed-csi
+    size: 10Gi
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "1", memory: 2Gi }
+  zookeeper:
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 300m, memory: 512Mi }
+signoz:
+  replicaCount: 1
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: 750m, memory: 1Gi }
