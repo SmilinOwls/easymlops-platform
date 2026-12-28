@@ -3,6 +3,7 @@ kind: Kustomization
 
 resources:
   - ray-serve-podmonitor.yaml
+  - platform-alerts.yaml
 
 configMapGenerator:
   - name: grafana-dashboard-kubernetes-cluster-health

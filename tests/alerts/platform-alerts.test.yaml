@@ -1,0 +1,98 @@
+# Chạy: .github/scripts/test-alert-rules.sh
+rule_files: [platform-alerts.rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: Deployment không sẵn sàng; scale về 0 thì không báo
+    interval: 1m
+    input_series:
+      - { series: 'kube_deployment_status_replicas_available{namespace="feast",deployment="kv-sync"}', values: "1x5 0x20" }
+      - { series: 'kube_deployment_spec_replicas{namespace="feast",deployment="kv-sync"}', values: "1x30" }
+      - { series: 'kube_deployment_status_replicas_available{namespace="mlflow",deployment="mlflow"}', values: "0x30" }
+      - { series: 'kube_deployment_spec_replicas{namespace="mlflow",deployment="mlflow"}', values: "0x30" }
+    alert_rule_test:
+      - { eval_time: 8m, alertname: PlatformDeploymentUnavailable, exp_alerts: [] }
+      - eval_time: 15m
+        alertname: PlatformDeploymentUnavailable
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: feast, deployment: kv-sync }
+            exp_annotations:
+              summary: "feast/kv-sync không có pod nào sẵn sàng"
+              description: "Kiểm tra: kubectl -n feast describe deploy/kv-sync. Riêng kv-sync lỗi nghĩa là không đọc được Key Vault."
+
+  - name: OOMKilled chỉ báo khi vừa restart
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_container_status_restarts_total{namespace="ray",pod="ray-head-x",container="ray-head"}', values: "0x5 1x60" }
+      - { series: 'kube_pod_container_status_last_terminated_reason{namespace="ray",pod="ray-head-x",container="ray-head",reason="OOMKilled"}', values: "_x5 1x60" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertname="PlatformContainerOOMKilled",alertstate="firing"})', eval_time: 10m, exp_samples: [{ labels: "{}", value: 1 }] }
+      - { expr: 'count(ALERTS{alertname="PlatformContainerOOMKilled",alertstate="firing"})', eval_time: 40m, exp_samples: [] }
+
+  - name: Kafka broker không sẵn sàng; entity operator không tính là broker
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_status_ready{namespace="kafka",pod="tracking-dual-0",condition="true"}', values: "0x20" }
+      - { series: 'kube_pod_container_info{namespace="kafka",pod="tracking-dual-0",container="kafka"}', values: "1x20" }
+      - { series: 'kube_pod_status_ready{namespace="kafka",pod="tracking-entity-operator-a",condition="true"}', values: "0x20" }
+      - { series: 'kube_pod_container_info{namespace="kafka",pod="tracking-entity-operator-a",container="topic-operator"}', values: "1x20" }
+    promql_expr_test:
+      - expr: 'count by (pod) (ALERTS{alertname="KafkaBrokerNotReady",alertstate="firing"})'
+        eval_time: 10m
+        exp_samples: [{ labels: '{pod="tracking-dual-0"}', value: 1 }]
+
+  - name: Flink thiếu TaskManager
+    interval: 1m
+    input_series:
+      - { series: 'kube_deployment_status_replicas_available{namespace="flink",deployment="schema-validation"}', values: "1x60" }
+      - { series: 'kube_deployment_spec_replicas{namespace="flink",deployment="schema-validation"}', values: "1x60" }
+      - { series: 'kube_pod_status_ready{namespace="flink",pod="schema-validation-taskmanager-1-1",condition="true"}', values: "1x20 0x40" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertname=~"Flink.*",alertstate="firing"})', eval_time: 19m, exp_samples: [] }
+      - { expr: 'count by (alertname) (ALERTS{alertname=~"Flink.*",alertstate="firing"})', eval_time: 40m, exp_samples: [{ labels: '{alertname="FlinkTaskManagerMissing"}', value: 1 }] }
+
+  - name: Workload bị gỡ có chủ đích thì không báo
+    interval: 1m
+    input_series: [{ series: "up", values: "1x60" }]
+    promql_expr_test:
+      - { expr: 'count(ALERTS)', eval_time: 60m, exp_samples: [] }
+
+  - name: Task Airflow lỗi tự hết sau 6 giờ
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_status_phase{namespace="airflow",pod="training-pipeline-tune-abc",phase="Failed"}', values: "1x500" }
+      - { series: 'kube_pod_created{namespace="airflow",pod="training-pipeline-tune-abc"}', values: "0x500" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: AirflowTaskPodFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: airflow, pod: training-pipeline-tune-abc, phase: Failed }
+            exp_annotations:
+              summary: "Task Airflow lỗi: training-pipeline-tune-abc"
+              description: "Tên pod gồm DAG và task. Xem log trong Airflow UI; lần retry sau có thể đã thành công."
+      - { eval_time: 370m, alertname: AirflowTaskPodFailed, exp_alerts: [] }
+
+  - name: Serving lỗi nhiều, chậm và không khỏe
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_status_ready{namespace="serving",pod="serving-raycluster-a-head-b",condition="true"}', values: "0x40" }
+      - { series: 'ray_serve_application_status{application="bad"}', values: "2x40" }
+      - { series: 'ray_serve_application_status{application="good"}', values: "6x40" }
+      - { series: 'ray_serve_num_http_requests_total{application="bad"}', values: "0+10x40" }
+      - { series: 'ray_serve_num_http_error_requests_total{application="bad"}', values: "0+1x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="bad",le="1000"}', values: "0+1x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="bad",le="5000"}', values: "0+10x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="bad",le="+Inf"}', values: "0+10x40" }
+      # Ít traffic (10 request trong 10 phút): lỗi và chậm 100% vẫn không được báo
+      - { series: 'ray_serve_num_http_requests_total{application="good"}', values: "0+1x40" }
+      - { series: 'ray_serve_num_http_error_requests_total{application="good"}', values: "0+1x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="good",le="1000"}', values: "0x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="good",le="5000"}', values: "0+1x40" }
+      - { series: 'ray_serve_http_request_latency_ms_bucket{application="good",le="+Inf"}', values: "0+1x40" }
+    promql_expr_test:
+      - expr: 'count by (alertname, application) (ALERTS{alertname=~"Serving.*",alertstate="firing"})'
+        eval_time: 30m
+        exp_samples:
+          - { labels: '{alertname="ServingHeadNotReady"}', value: 1 }
+          - { labels: '{alertname="ServingApplicationUnhealthy", application="bad"}', value: 1 }
+          - { labels: '{alertname="ServingHighErrorRate", application="bad"}', value: 1 }
+          - { labels: '{alertname="ServingHighLatency", application="bad"}', value: 1 }

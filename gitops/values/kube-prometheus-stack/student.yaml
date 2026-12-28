@@ -1,4 +1,21 @@
 # Student: giảm requests để nhường tài nguyên cho Airflow, Kafka và Flink.
+# Gửi Telegram. Toàn bộ cấu hình (gồm bot token) nằm trong Secret tạo tay, xem docs/monitoring/alerting.md.
+# Chưa có Secret thì Alertmanager vẫn chạy nhưng không gửi đi đâu.
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    replicas: 1
+    useExistingSecret: true
+    configSecret: alertmanager-telegram
+    # Không dùng PVC (mỗi node B2as_v2 chỉ gắn được ít đĩa): silence mất khi pod khởi động lại
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { cpu: 100m, memory: 128Mi }
+defaultRules:
+  disabled:
+    # Cụm 2 node không bao giờ đủ dự phòng khi mất một node
+    KubeCPUOvercommit: true
+    KubeMemoryOvercommit: true
 prometheus:
   prometheusSpec:
     retention: 2d

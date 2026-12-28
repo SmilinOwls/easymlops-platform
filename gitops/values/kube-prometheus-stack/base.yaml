@@ -4,6 +4,12 @@ defaultRules:
   create: true
 alertmanager:
   enabled: false
+# AKS quản lý control plane nên không scrape được các thành phần này; cụm dùng Cilium thay kube-proxy.
+# Để bật thì alert *Down của chúng luôn báo sai.
+kubeEtcd: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeControllerManager: { enabled: false }
+kubeProxy: { enabled: false }
 prometheusOperator:
   enabled: true
   tls:
