@@ -9,10 +9,10 @@ on:
         options: [student, prod, test]
   push:
     branches: [main, prod, test]
-    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh"]
+    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/actions/setup-gitops-tools/**"]
   pull_request:
     branches: [main, prod, test]
-    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh"]
+    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/actions/setup-gitops-tools/**"]
 
 permissions:
   contents: read
@@ -27,16 +27,6 @@ jobs:
     defaults: { run: { shell: bash } } # bật pipefail: lỗi của lệnh đầu pipe không bị nuốt
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Cài kustomize + kubeconform
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSLo kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz
-          curl -fsSLo kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
-          sha256sum -c - <<'SUMS'
-          cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61  kustomize.tgz
-          9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tgz
-          SUMS
-          sudo tar xzf kustomize.tgz -C /usr/local/bin kustomize
-          sudo tar xzf kubeconform.tgz -C /usr/local/bin kubeconform
+      - uses: ./.github/actions/setup-gitops-tools
       - name: Build + validate GitOps cho ${{ env.TARGET_ENV }}
         run: .github/scripts/validate-gitops.sh "$TARGET_ENV"

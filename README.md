@@ -132,9 +132,10 @@ Argo CD quản lý các ApplicationSet từ `gitops/appsets`, với automated sy
 | [tests](.github/workflows/tests.yml) | Unit test Python |
 | [terraform](.github/workflows/terraform.yml) | Pull request: fmt, validate, plan. Push vào `main`/`test`/`prod` hoặc chạy tay: plan rồi apply đúng file plan đó |
 | [images](.github/workflows/images.yml) | `main`: build image, push ACR student theo SHA; `test`/`prod`: promote theo digest image được build từ đúng nội dung hiện tại, giữ nguyên tag |
+| [update-image-tags](.github/workflows/update-image-tags.yml) | Sau `images` trên `main`: nếu tag của student cũ hơn source, mở hoặc cập nhật PR `ci/update-image-tags` |
 | [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho mọi overlay; với môi trường đích, chặn overlay thiếu và placeholder `CHANGE_ME` |
 
-Nhánh `main` tương ứng với môi trường student. Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → cập nhật tag trong GitOps → Argo CD sync. Tag image trong overlay/Helm values phải được cập nhật thủ công; workflow không tự commit tag mới.
+Nhánh `main` tương ứng với môi trường student. Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → CI mở PR cập nhật tag trong GitOps → merge → Argo CD sync. PR này cần bật *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*. Tag của test/prod vẫn cập nhật thủ công theo kết quả promote.
 
 > **Lưu ý:** push thay đổi `infra/**` vào `main` sẽ tự apply cho student nếu plan có thay đổi. Muốn duyệt trước khi apply, cấu hình required reviewers cho GitHub Environment (job plan dùng chung environment nên cũng sẽ chờ duyệt). File plan chứa secret nên được lưu tạm trong container Terraform state, không dùng GitHub artifact.
 

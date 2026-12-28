@@ -75,18 +75,9 @@ jobs:
         run: |
           set -euo pipefail
 
-          # paths = toàn bộ input của image (Dockerfile + mã nguồn được COPY). Dùng cho cả việc
-          # phát hiện thay đổi lẫn chọn image để promote (.github/scripts/promote-image.sh).
-          all_images='[
-            {"image":"producer","dockerfile":"images/producer/Dockerfile","context":"src/producer","paths":"images/producer src/producer"},
-            {"image":"kafka-connect","dockerfile":"images/kafka-connect/Dockerfile","context":"images/kafka-connect","paths":"images/kafka-connect"},
-            {"image":"flink-jobs","dockerfile":"images/flink/Dockerfile","context":".","paths":"images/flink src/streaming"},
-            {"image":"airflow","dockerfile":"images/airflow/Dockerfile","context":"src/orchestration","paths":"images/airflow src/orchestration"},
-            {"image":"feast","dockerfile":"images/feast/Dockerfile","context":"src/feature_stores","paths":"images/feast src/feature_stores"},
-            {"image":"mlflow","dockerfile":"images/mlflow/Dockerfile","context":"images/mlflow","paths":"images/mlflow"},
-            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray","paths":"images/ray"},
-            {"image":"serving","dockerfile":"images/serving/Dockerfile","context":"src/serving","paths":"images/serving src/serving"}
-          ]'
+          # .github/images.json: paths = toàn bộ input của image (Dockerfile + mã nguồn được COPY),
+          # gitops = file khai báo tag của student. Dùng chung với promote và update-image-tags.
+          all_images=$(cat .github/images.json)
 
           selected=()
           while IFS=$'\t' read -r image paths; do
