@@ -34,7 +34,7 @@ flowchart TD
 | Data và ML | Airflow, Feast, Redis, Ray, XGBoost, MLflow |
 | Serving | KubeRay, Ray Serve, Traefik |
 | Security | Workload Identity, Key Vault CSI, NetworkPolicy, cert-manager, BasicAuth |
-| Monitoring | Prometheus, Grafana; SigNoz opt-in |
+| Monitoring | Prometheus, Grafana, Alertmanager (Telegram); SigNoz opt-in |
 
 ## Luồng xử lý và kết quả triển khai
 
@@ -106,6 +106,8 @@ API có thể trả dự đoán ngay cả khi feature bị thiếu; response th�
 
 Prometheus và Grafana được cấu hình qua `kube-prometheus-stack`. Repository có dashboard cho Kubernetes, platform workloads, Kafka, Flink, Airflow, Feast và Ray Serve, cùng PodMonitor cho Ray Serve.
 
+Alertmanager gửi cảnh báo qua Telegram ở profile student; cần tạo Secret trước, xem [hướng dẫn cảnh báo](docs/monitoring/alerting.md).
+
 ![Grafana dashboards](docs/images/grafana-dashboards.png)
 
 SigNoz có cấu hình riêng nhưng không bật mặc định ở profile student do ClickHouse và ZooKeeper cần thêm tài nguyên. Việc có dashboard hoặc PodMonitor không đảm bảo mọi scrape target đang healthy.
@@ -133,7 +135,7 @@ Argo CD quản lý các ApplicationSet từ `gitops/appsets`, với automated sy
 | [terraform](.github/workflows/terraform.yml) | Pull request: fmt, validate, plan. Push vào `main`/`test`/`prod` hoặc chạy tay: plan rồi apply đúng file plan đó |
 | [images](.github/workflows/images.yml) | `main`: build image, push ACR student theo SHA; `test`/`prod`: promote theo digest image được build từ đúng nội dung hiện tại, giữ nguyên tag |
 | [update-image-tags](.github/workflows/update-image-tags.yml) | Sau `images` trên `main`: nếu tag của student cũ hơn source, mở hoặc cập nhật PR `ci/update-image-tags` |
-| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho mọi overlay; với môi trường đích, chặn overlay thiếu và placeholder `CHANGE_ME` |
+| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho mọi overlay; với môi trường đích, chặn overlay thiếu và placeholder `CHANGE_ME`; unit test cho alert rule |
 
 Nhánh `main` tương ứng với môi trường student. Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → CI mở PR cập nhật tag trong GitOps → merge → Argo CD sync. PR này cần bật *Settings → Actions → General → Allow GitHub Actions to create and approve pull requests*. Tag của test/prod vẫn cập nhật thủ công theo kết quả promote.
 
