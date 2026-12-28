@@ -106,7 +106,7 @@ jobs:
               case "$file" in
                 images/producer/*|src/producer/*)
                   selected[producer]=true ;;
-                images/kafka-connect/*|src/streaming/*)
+                images/kafka-connect/*)
                   selected[kafka-connect]=true ;;
                 images/flink/*|src/streaming/*)
                   selected[flink-jobs]=true ;;
