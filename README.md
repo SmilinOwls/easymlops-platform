@@ -44,7 +44,7 @@ Các ảnh dưới đây được lưu trong repository từ quá trình triển
 
 Producer phát lại dữ liệu từ bộ [eCommerce Behavior Data](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store) (Kaggle).
 
-Flink đọc topic `tracking.raw_user_behavior`, kiểm tra schema và phân loại sự kiện vào `tracking.user_behavior.validated` hoặc `tracking.user_behavior.invalid`. Dữ liệu được ghi xuống ADLS Gen2 theo giờ. Kafka sử dụng Strimzi với KRaft.
+Flink đọc topic `tracking.raw_user_behavior`, kiểm tra schema và phân loại sự kiện vào `tracking.user_behavior.validated` hoặc `tracking.user_behavior.invalid`. Dữ liệu được ghi xuống ADLS Gen2, phân vùng theo giờ xử lý (UTC), không theo `event_time` của sự kiện. Kafka sử dụng Strimzi với KRaft.
 
 ![Kafka topics](docs/images/kafka-topics.png)
 
@@ -56,7 +56,7 @@ Flink đọc topic `tracking.raw_user_behavior`, kiểm tra schema và phân lo�
 
 Airflow sử dụng KubernetesExecutor để chạy DAG `data_pipeline`, xử lý dữ liệu qua bronze, silver, gold và nạp vào PostgreSQL (schema `dwh`). Pipeline xử lý theo từng giờ và sử dụng `record_hash` để khử trùng lặp.
 
-Spark Streaming đọc validated events từ Kafka, tính feature và ghi vào PostgreSQL (`feature_store.streaming_features`) và Redis. Feast quản lý offline/online feature store.
+Spark Streaming đọc validated events từ Kafka, tính feature và ghi vào PostgreSQL (`feature_store.streaming_features`) và Redis. Feast quản lý offline/online feature store. Khi khởi động, job ingest materialize lại toàn bộ lịch sử từ PostgreSQL sang Redis, sau đó chạy incremental mỗi giờ.
 
 ![Airflow DAGs](docs/images/airflow-dags.png)
 
@@ -68,7 +68,7 @@ Spark Streaming đọc validated events từ Kafka, tính feature và ghi vào P
 
 ### 3. Training và model registry
 
-DAG `training_pipeline` lấy dữ liệu từ offline store và gửi job tới Ray để tuning và training XGBoost. Model được đăng ký vào MLflow; alias `current` được cập nhật nếu metric đạt ngưỡng cấu hình.
+DAG `training_pipeline` lấy dữ liệu từ offline store và gửi job tới Ray để tuning và training XGBoost. Model được đăng ký vào MLflow; alias `current` được cập nhật nếu metric đạt ngưỡng cấu hình (mặc định `train-auc` >= 0.5, tính trên tập train).
 
 ![Training pipeline](docs/images/training-pipeline-dag.png)
 
@@ -82,7 +82,7 @@ DAG `training_pipeline` lấy dữ liệu từ offline store và gửi job tới
 
 ### 4. Model serving
 
-RayService quản lý ứng dụng Ray Serve. API lấy feature từ Feast, nạp model theo alias `current` trong MLflow và trả về dự đoán qua `POST /predict`.
+RayService quản lý ứng dụng Ray Serve. API lấy feature từ Feast, nạp model theo alias `current` trong MLflow và trả về dự đoán qua `POST /predict`. Service kiểm tra alias định kỳ (mặc định 60 giây) và tự nạp version mới.
 
 ![Serving Swagger UI](docs/images/serving-pipeline-swagger-ui.png)
 
@@ -129,11 +129,13 @@ Argo CD quản lý các ApplicationSet từ `gitops/appsets`, với automated sy
 | Workflow | Công việc |
 |---|---|
 | [tests](.github/workflows/tests.yml) | Unit test Python |
-| [terraform](.github/workflows/terraform.yml) | Kiểm tra, plan và apply hạ tầng theo môi trường |
-| [images](.github/workflows/images.yml) | Build container image, push ACR theo SHA |
-| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build, kubeconform và kiểm tra placeholder |
+| [terraform](.github/workflows/terraform.yml) | fmt, validate, plan và apply theo môi trường; chạy khi push vào `main`/`test`/`prod` hoặc chạy tay, không chạy trên pull request |
+| [images](.github/workflows/images.yml) | `main`: build image, push ACR student theo SHA; `test`/`prod`: promote image từ ACR của môi trường trước theo digest |
+| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho `platform-baseline`, Kafka, Flink; kiểm tra placeholder `CHANGE_ME` trong overlay |
 
-Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → cập nhật tag trong GitOps → Argo CD sync. Không giả định bước cập nhật tag được tự động hóa hoàn toàn.
+Nhánh `main` tương ứng với môi trường student. Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → cập nhật tag trong GitOps → Argo CD sync. Tag image trong overlay/Helm values phải được cập nhật thủ công; workflow không tự commit tag mới.
+
+> **Lưu ý:** push thay đổi `infra/**` vào `main` sẽ chạy `terraform apply -auto-approve` cho student. Muốn duyệt trước khi apply, cấu hình required reviewers cho GitHub Environment.
 
 ## Cấu trúc repository
 
@@ -175,6 +177,8 @@ Build image bằng workflow GitHub Actions hoặc ACR build với Dockerfile và
 
 ### 3. Bootstrap Argo CD
 
+Nếu dùng fork, đổi `repoURL` trong `gitops/bootstrap/root-app-student.yaml` và các file `gitops/appsets/*.yaml` sang repository của bạn. Label `env` trong `cluster-secret.yaml` quyết định overlay được triển khai (mặc định `student`).
+
 Từ thư mục gốc repository:
 
 ```bash
@@ -188,7 +192,9 @@ kubectl apply -f gitops/bootstrap/cluster-secret.yaml \
 kubectl -n argocd get applications
 ```
 
-Kiểm tra operator, secret, database bootstrap và các workload phụ thuộc trước khi chạy producer. Nếu sử dụng domain công khai, thực hiện thêm các bước trong [domain access](docs/networking/domain-access.md).
+Kiểm tra operator, secret, database bootstrap và các workload phụ thuộc trước khi chạy producer. Helm values không tạo sẵn tài khoản Airflow; tạo thủ công bằng `airflow users create` trong Pod webserver.
+
+Nếu sử dụng domain công khai, thực hiện thêm các bước trong [domain access](docs/networking/domain-access.md).
 
 ### 4. Kiểm tra và chạy pipeline
 
@@ -201,29 +207,37 @@ kubectl -n ray get raycluster
 kubectl -n serving get rayservice
 ```
 
-Chuẩn bị dữ liệu mẫu `src/producer/data/sample.parquet`, build producer image và kiểm tra image tag/config trước khi chạy:
+Dữ liệu mẫu `src/producer/data/sample.parquet` (1 triệu sự kiện ngày 01/10/2019) có sẵn trong repository và được đóng gói vào producer image. Mặc định Job gửi 100.000 bản ghi với tốc độ 20 sự kiện/giây (khoảng 1,4 giờ), trong đó khoảng 10% cố ý lỗi để kiểm thử nhánh invalid; có thể điều chỉnh trong `gitops/jobs/producer/kustomization.yaml`.
+
+Flink và Spark đọc Kafka từ offset `latest`, vì vậy cả hai phải đang chạy trước khi khởi động producer. Kiểm tra image tag/config rồi chạy:
 
 ```bash
+kubectl -n producer delete job producer --ignore-not-found
 kubectl apply -k gitops/jobs/producer
 kubectl -n producer logs -f job/producer
 ```
 
-Chạy DAG `data_pipeline` cho đúng giờ dữ liệu, kiểm tra offline/online store, sau đó chạy `training_pipeline` và kiểm tra model version trong MLflow trước khi gọi API.
+DAG `data_pipeline` chạy mỗi giờ và `training_pipeline` chạy mỗi tuần; cũng có thể trigger thủ công. Chạy `data_pipeline` cho đúng giờ Flink ghi dữ liệu xuống ADLS (không phải ngày của sự kiện), kiểm tra offline/online store, sau đó chạy `training_pipeline` và kiểm tra model version trong MLflow trước khi gọi API.
 
 ## Vận hành và giới hạn
 
-- Với quota student, cần cân đối CPU/memory requests và có thể chạy streaming, training, serving theo từng pha. Không có kết quả xác nhận toàn bộ stack chịu tải đồng thời.
+- Với quota student, cần cân đối CPU/memory requests và có thể chạy streaming, training, serving theo từng pha. Kafka, Flink, Ray training và Ray Serve cùng dùng một node `data`. Không có kết quả xác nhận toàn bộ stack chịu tải đồng thời.
 - Khi Pod Pending, kiểm tra allocatable, requests, node selector và taint/toleration trước khi tăng tài nguyên.
 - Khi API lỗi, kiểm tra RayService, endpoints, Feast và alias model trong MLflow. Khi metric không cập nhật, kiểm tra Prometheus targets, PodMonitor và NetworkPolicy.
-- Dữ liệu lịch sử có thể nằm ngoài TTL của Feast; offline store có dữ liệu không đồng nghĩa Redis có feature còn hiệu lực.
+- TTL của feature view được đặt 3650 ngày để giữ dữ liệu mẫu năm 2019; môi trường thật cần TTL ngắn hơn. Offline store có dữ liệu không đồng nghĩa Redis đã được materialize.
+- Ở profile student, Flink chạy stateless và không bật checkpoint; batch đang đệm trước khi ghi ADLS có thể mất nếu job lỗi.
 - Nhãn huấn luyện hiện dựa trên event_type của từng dòng, chưa phản ánh chính xác việc mua hàng sau khi thêm vào giỏ. Không dùng metric hiện tại để khẳng định chất lượng dự đoán nghiệp vụ.
-- Data pipeline sử dụng pandas/XCom, phù hợp với dữ liệu mẫu hơn là khối lượng lớn. Chưa có benchmark throughput, latency hoặc SLA được công bố.
-- BasicAuth không thay thế SSO/RBAC; Kafka nội bộ chưa có xác thực listener, PostgreSQL role còn rộng. Profile student không phải cấu hình production-ready.
-- Docker Compose và Makefile cũ được giữ để tham khảo, không phản ánh đầy đủ kiến trúc AKS.
+- Metric dùng để gán alias `current` được tính trên tập train, chưa có validation split.
+- Data pipeline sử dụng pandas/XCom, phù hợp với dữ liệu mẫu hơn là khối lượng lớn. Profile student giới hạn 50.000 bản ghi mỗi lần chạy `data_pipeline` và 20.000 dòng cho training. Chưa có benchmark throughput, latency hoặc SLA được công bố.
+- BasicAuth không thay thế SSO/RBAC; các client Kafka nội bộ dùng listener 9092 không có TLS/xác thực, PostgreSQL role còn rộng. Profile student không phải cấu hình production-ready.
+- Docker Compose và Makefile cũ được giữ để tham khảo, không phản ánh đầy đủ kiến trúc AKS. Repository không có `src/orchestration/docker-compose.orchestration.yaml`, nên các target `*-orchestration` trong Makefile sẽ lỗi và `clean` dừng giữa chừng.
 
 ## Kiểm thử
 
+CI dùng Python 3.9 và chỉ cần các thư viện sau, không cần cài toàn bộ dependency của dự án:
+
 ```bash
+python -m pip install pandas PyYAML jinja2
 for d in streaming dags feast producer training serving; do
   python -m unittest discover -s tests/$d -p 'test_*.py'
 done
