@@ -38,7 +38,9 @@ az acr repository show-tags -n easymlopsstudent8v9tw --repository easymlops/feas
 
 ## Model lỗi
 
-Không cần deploy. Serving tự nạp lại trong khoảng 60 giây sau khi alias `current` đổi.
+Không cần deploy. Serving chỉ kiểm tra alias `current` **khi có request**, cách nhau ít nhất 60 giây. Không có traffic thì model không đổi.
+
+Xem các version và ghi lại version đang giữ alias:
 
 ```bash
 kubectl -n mlflow exec -i deploy/mlflow -- python - < docs/runbooks/model-alias.py
@@ -49,6 +51,19 @@ Chọn version cũ, ví dụ `3`:
 ```bash
 kubectl -n mlflow exec -i deploy/mlflow -- python - 3 < docs/runbooks/model-alias.py
 ```
+
+Chờ hơn 60 giây, gửi hai request cách nhau vài giây, rồi xác nhận log có `Loaded purchase_prediction_model v3`:
+
+```bash
+kubectl -n serving port-forward svc/serving-serve-svc 8000   # gửi request tại http://localhost:8000/docs
+```
+
+```bash
+kubectl -n serving exec $(kubectl -n serving get pod -l ray.io/node-type=head -o name | head -1) -- \
+  sh -c 'grep -rhE "Loaded .* v[0-9]+|Alias|reload check failed" /tmp/ray/session_latest/logs | tail -5'
+```
+
+`reload check failed` nghĩa là không nạp được version mới và serving vẫn giữ version cũ: kiểm tra MLflow.
 
 `training_pipeline` chạy hằng tuần sẽ gán lại alias nếu model mới đạt ngưỡng. Tạm dừng DAG khi đang điều tra:
 

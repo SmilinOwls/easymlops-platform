@@ -18,4 +18,4 @@ Phát hiện = từ lúc tạo sự cố đến lúc có tin Telegram. Khôi ph�
 
 | Ngày | Kịch bản | Phát hiện | Khôi phục | Dữ liệu mất | Vướng mắc, thay đổi sau đó |
 |---|---|---|---|---|---|
-| | | | | | *Chưa diễn tập lần nào* |
+| 2026-12-28 | 1. Model xấu | Không có alert cho chất lượng model | Đạt, chưa ghi thời gian | Không | Serving chỉ đổi model khi có request; đã bổ sung vào [rollback.md](rollback.md#model-lỗi) |
