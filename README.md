@@ -118,24 +118,25 @@ Profile chính là `student` trên Azure for Students, region East Asia.
 - Pool `data` có taint `workload=data:NoSchedule`.
 - PostgreSQL Burstable, không HA; Redis chạy trong cluster.
 - ACR Basic, ADLS Gen2 LRS, không sử dụng private endpoint ở profile student.
-- Workload Identity và Key Vault CSI cho các workload cần truy cập Azure và secret.
+- Workload Identity và Key Vault CSI cho các workload cần truy cập Azure và secret. Mỗi workload chỉ có quyền đọc các secret của nó (`local.workloads` trong `infra/terraform/stack/main.tf`).
 - Traefik là điểm vào HTTP(S), DNS wildcard trỏ đến LoadBalancer; cert-manager cấp chứng chỉ riêng cho từng hostname bằng HTTP-01.
+- Ray Dashboard không công khai ra Internet; truy cập bằng `kubectl -n ray port-forward svc/ray-head-svc 8265`.
 - BasicAuth bảo vệ các route được cấu hình middleware. Xem [hướng dẫn domain access](docs/networking/domain-access.md).
 
-Argo CD quản lý các ApplicationSet từ `gitops/appsets`, với automated sync, prune và self-heal ở root application. Cấu hình test/prod chưa có đầy đủ overlay cho các workload ML.
+Argo CD quản lý các ApplicationSet từ `gitops/appsets`, với automated sync, prune và self-heal ở root application. Student theo nhánh `main`; cluster test/prod theo nhánh cùng tên. Cấu hình test/prod chưa có đầy đủ overlay cho các workload ML. `gitops-validate` sẽ báo lỗi trên hai nhánh đó cho đến khi bổ sung đủ.
 
 ### CI/CD
 
 | Workflow | Công việc |
 |---|---|
 | [tests](.github/workflows/tests.yml) | Unit test Python |
-| [terraform](.github/workflows/terraform.yml) | fmt, validate, plan và apply theo môi trường; chạy khi push vào `main`/`test`/`prod` hoặc chạy tay, không chạy trên pull request |
-| [images](.github/workflows/images.yml) | `main`: build image, push ACR student theo SHA; `test`/`prod`: promote image từ ACR của môi trường trước theo digest |
-| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho `platform-baseline`, Kafka, Flink; kiểm tra placeholder `CHANGE_ME` trong overlay |
+| [terraform](.github/workflows/terraform.yml) | Pull request: fmt, validate, plan. Push vào `main`/`test`/`prod` hoặc chạy tay: plan rồi apply đúng file plan đó |
+| [images](.github/workflows/images.yml) | `main`: build image, push ACR student theo SHA; `test`/`prod`: promote theo digest image được build từ đúng nội dung hiện tại, giữ nguyên tag |
+| [gitops-validate](.github/workflows/gitops-validate.yml) | Kustomize build và kubeconform cho mọi overlay; với môi trường đích, chặn overlay thiếu và placeholder `CHANGE_ME` |
 
 Nhánh `main` tương ứng với môi trường student. Luồng thay đổi: pull request → CI → merge → build image (nếu có thay đổi tương ứng) → cập nhật tag trong GitOps → Argo CD sync. Tag image trong overlay/Helm values phải được cập nhật thủ công; workflow không tự commit tag mới.
 
-> **Lưu ý:** push thay đổi `infra/**` vào `main` sẽ chạy `terraform apply -auto-approve` cho student. Muốn duyệt trước khi apply, cấu hình required reviewers cho GitHub Environment.
+> **Lưu ý:** push thay đổi `infra/**` vào `main` sẽ tự apply cho student nếu plan có thay đổi. Muốn duyệt trước khi apply, cấu hình required reviewers cho GitHub Environment (job plan dùng chung environment nên cũng sẽ chờ duyệt). File plan chứa secret nên được lưu tạm trong container Terraform state, không dùng GitHub artifact.
 
 ## Cấu trúc repository
 

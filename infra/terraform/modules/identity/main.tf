@@ -15,11 +15,20 @@ resource "azurerm_federated_identity_credential" "this" {
   audience                  = ["api://AzureADTokenExchange"]
 }
 
+# Least privilege: mỗi workload chỉ đọc được các secret của chính nó
+locals {
+  secret_grants = merge([
+    for w, v in var.workloads : {
+      for s in v.secrets : "${w}/${s}" => { workload = w, secret = s }
+    }
+  ]...)
+}
+
 resource "azurerm_role_assignment" "kv" {
-  for_each             = var.workloads
-  scope                = var.key_vault_id
+  for_each             = local.secret_grants
+  scope                = var.secret_ids[each.value.secret]
   role_definition_name = "Key Vault Secrets User"
-  principal_id         = azurerm_user_assigned_identity.this[each.key].principal_id
+  principal_id         = azurerm_user_assigned_identity.this[each.value.workload].principal_id
 }
 
 resource "azurerm_role_assignment" "storage" {

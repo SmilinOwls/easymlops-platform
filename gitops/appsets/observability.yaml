@@ -34,7 +34,7 @@ spec:
               - '$values/gitops/values/{{.app}}/base.yaml'
               - '$values/gitops/values/{{.app}}/{{.metadata.labels.env}}.yaml'
         - repoURL: https://github.com/SmilinOwls/easymlops-platform.git
-          targetRevision: main
+          targetRevision: '{{ if eq .metadata.labels.env "student" }}main{{ else }}{{ .metadata.labels.env }}{{ end }}' # student theo main; test/prod theo nhánh cùng tên
           ref: values
       destination:
         server: '{{.server}}'

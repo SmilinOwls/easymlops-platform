@@ -8,94 +8,142 @@ on:
         default: student
         options: [student, prod, test]
   push: { branches: [main, prod, test], paths: ["infra/**"] }
-  
+  pull_request:
+    branches: [main, prod, test]
+    paths: ["infra/**", ".github/workflows/terraform.yml"]
 
-permissions: { id-token: write, contents: read }
+permissions: { contents: read }
+
+# Mỗi môi trường chỉ có một lượt plan/apply tại một thời điểm; không huỷ lượt đang chạy.
+concurrency:
+  group: terraform-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || inputs.env || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+  cancel-in-progress: false
 
 env:
-  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-  ARM_USE_OIDC: true
-  ARM_USE_AZUREAD: true
-  
+  TERRAFORM_VERSION: 1.11.1
+  TARGET_ENV: ${{ inputs.env || (github.event_name == 'pull_request' && (github.base_ref == 'main' && 'student' || github.base_ref)) || (github.ref_name == 'main' && 'student' || github.ref_name) }}
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: infra/terraform/stack
+
 jobs:
-  plan:
-    strategy:
-      matrix:
-        env: ${{ fromJSON(format('["{0}"]', inputs.env || (github.ref_name == 'main' && 'student' || github.ref_name))) }}
+  # Không cần credential nên chạy được cả với PR từ fork
+  validate:
     runs-on: ubuntu-latest
-    environment: ${{ matrix.env }}
-    defaults: { run: { working-directory: infra/terraform/stack } }
+    timeout-minutes: 10
+    outputs:
+      env: ${{ steps.target.outputs.env }}
+      branch: ${{ steps.target.outputs.branch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.11.0 }
-      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        with: { terraform_version: "${{ env.TERRAFORM_VERSION }}" }
+      - id: target
+        run: |
+          echo "env=$TARGET_ENV" >> "$GITHUB_OUTPUT"
+          echo "branch=$([[ "$TARGET_ENV" == student ]] && echo main || echo "$TARGET_ENV")" >> "$GITHUB_OUTPUT"
       - run: terraform fmt -check -recursive ../
-      - run: terraform init -backend-config=envs/${{ matrix.env }}.backend.hcl
+      - run: terraform init -backend=false
       - run: terraform validate
-      - run: terraform plan -var-file=envs/${{ matrix.env }}.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }} -out=tfplan
-        env: { ARM_USE_OIDC: "true" }
 
-  apply-test:
-    if: (github.event_name == 'workflow_dispatch' && inputs.env == 'test') || (github.event_name == 'push' && github.ref == 'refs/heads/test')
-    needs: plan
+  plan:
+    needs: validate
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment: test
-    defaults: { run: { working-directory: infra/terraform/stack } }
+    timeout-minutes: 30
+    permissions: { id-token: write, contents: read }
+    environment: ${{ needs.validate.outputs.env }}
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      PLAN_BLOB: plans/${{ needs.validate.outputs.env }}/${{ github.run_id }}.tfplan
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+      sha256: ${{ steps.save.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.11.1 }
+        with: { terraform_version: "${{ env.TERRAFORM_VERSION }}", terraform_wrapper: false }
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: terraform init -backend-config=envs/test.backend.hcl
-      - run: terraform apply -auto-approve -var-file=envs/test.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}
-        env: { ARM_USE_OIDC: "true" }
+      - run: terraform init -backend-config="envs/$TARGET_ENV.backend.hcl"
+      - name: Plan
+        id: plan
+        env:
+          # PR chỉ đọc: không giữ state lock để không chặn lượt apply
+          LOCK: ${{ github.event_name != 'pull_request' }}
+        run: |
+          rc=0
+          terraform plan -lock="$LOCK" -var-file="envs/$TARGET_ENV.tfvars" \
+            -out="$RUNNER_TEMP/tfplan" -detailed-exitcode || rc=$?
+          case "$rc" in
+            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
+            2) echo "has_changes=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$rc" ;;
+          esac
+      # File plan chứa secret dạng rõ và repo là public, nên KHÔNG dùng actions/upload-artifact.
+      # Lưu cạnh Terraform state, nơi đã được bảo vệ bằng Azure RBAC.
+      - name: Lưu plan để job apply dùng lại
+        id: save
+        if: github.event_name != 'pull_request' && steps.plan.outputs.has_changes == 'true'
+        run: |
+          backend="envs/$TARGET_ENV.backend.hcl"
+          az storage blob upload --auth-mode login --only-show-errors --output none --overwrite \
+            --account-name "$(awk -F'"' '/^storage_account_name/ {print $2}' "$backend")" \
+            --container-name "$(awk -F'"' '/^container_name/ {print $2}' "$backend")" \
+            --name "$PLAN_BLOB" --file "$RUNNER_TEMP/tfplan"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/tfplan" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-  # environment "prod" cấu hình required reviewers trong GitHub
-  apply-prod:
-    if: inputs.env == 'prod' || (github.event_name == 'push' && github.ref_name == 'prod')
-    needs: plan
+  # Apply đúng file plan ở trên; nếu state đã đổi từ lúc plan, Terraform từ chối (stale plan).
+  # Chỉ chạy từ nhánh của môi trường. Bật required reviewers trên GitHub Environment để duyệt.
+  apply:
+    needs: [validate, plan]
+    if: |
+      github.event_name != 'pull_request' &&
+      needs.plan.outputs.has_changes == 'true' &&
+      github.ref == format('refs/heads/{0}', needs.validate.outputs.branch)
     runs-on: ubuntu-latest
-    environment: prod
-    defaults: { run: { working-directory: infra/terraform/stack } }
+    timeout-minutes: 90
+    permissions: { id-token: write, contents: read }
+    environment: ${{ needs.validate.outputs.env }}
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      PLAN_BLOB: plans/${{ needs.validate.outputs.env }}/${{ github.run_id }}.tfplan
+      PLAN_SHA256: ${{ needs.plan.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.11.1 }
+        with: { terraform_version: "${{ env.TERRAFORM_VERSION }}", terraform_wrapper: false }
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: terraform init -backend-config=envs/prod.backend.hcl
-      - run: terraform apply -auto-approve -var-file=envs/prod.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}
-        env: { ARM_USE_OIDC: "true" }
-
-  apply-student:
-    if: inputs.env == 'student' || (github.event_name == 'push' && github.ref_name == 'main')
-    needs: plan
-    runs-on: ubuntu-latest
-    environment: student
-    defaults: { run: { working-directory: infra/terraform/stack } }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with: { terraform_version: 1.11.1 }
-      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - run: terraform init -backend-config=envs/student.backend.hcl
-      - run: terraform apply -auto-approve -var-file=envs/student.tfvars -var subscription_id=${{ secrets.AZURE_SUBSCRIPTION_ID }}
-        env: { ARM_USE_OIDC: "true" }
+      - run: terraform init -backend-config="envs/$TARGET_ENV.backend.hcl"
+      - name: Tải và kiểm tra plan
+        run: |
+          backend="envs/$TARGET_ENV.backend.hcl"
+          account=$(awk -F'"' '/^storage_account_name/ {print $2}' "$backend")
+          container=$(awk -F'"' '/^container_name/ {print $2}' "$backend")
+          az storage blob download --auth-mode login --only-show-errors --output none \
+            --account-name "$account" --container-name "$container" \
+            --name "$PLAN_BLOB" --file "$RUNNER_TEMP/tfplan"
+          echo "$PLAN_SHA256  $RUNNER_TEMP/tfplan" | sha256sum -c -
+          az storage blob delete --auth-mode login --only-show-errors \
+            --account-name "$account" --container-name "$container" --name "$PLAN_BLOB"
+      - run: terraform apply "$RUNNER_TEMP/tfplan"

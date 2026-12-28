@@ -33,7 +33,7 @@ spec:
       project: default
       source:
         repoURL: https://github.com/SmilinOwls/easymlops-platform.git
-        targetRevision: main
+        targetRevision: '{{ if eq .metadata.labels.env "student" }}main{{ else }}{{ .metadata.labels.env }}{{ end }}' # student theo main; test/prod theo nhánh cùng tên
         path: '{{ .path | replace "ENV" .metadata.labels.env }}'
       destination:
         server: '{{.server}}'
