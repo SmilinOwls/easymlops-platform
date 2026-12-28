@@ -1,3 +1,4 @@
+# Root app cho cluster test/prod (student dùng root-app-student.yaml).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -7,7 +8,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/SmilinOwls/easymlops-platform.git   # TODO
-    targetRevision: main
+    targetRevision: prod   # nhánh của môi trường: test | prod
     path: gitops/appsets
   destination:
     server: https://kubernetes.default.svc
