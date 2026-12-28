@@ -34,6 +34,7 @@ receivers:
           {{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} <b>{{ .CommonLabels.alertname }}</b> ({{ .Status }}, {{ .CommonLabels.severity }})
           {{ range $i, $a := .Alerts }}{{ if lt $i 5 }}
           <b>{{ or $a.Annotations.summary $a.Annotations.message }}</b>
-          {{ $a.Annotations.description }}
+          {{ $a.Annotations.description }}{{ with $a.Annotations.runbook_url }}
+          <a href="{{ . }}">Runbook</a>{{ end }}
           {{ end }}{{ end }}{{ if gt (len .Alerts) 5 }}
           ... tổng cộng {{ len .Alerts }} alert{{ end }}

@@ -1,5 +1,6 @@
 # Alert riêng của nền tảng, bổ sung cho rule mặc định của kube-prometheus-stack (node, PVC, CrashLoop...).
 # Chỉ dùng metric đang có: kube-state-metrics, cAdvisor và Ray Serve.
+# Pod chưa được xếp node KHÔNG có kube_pod_status_ready, nên phải so với kube_pod_info thay vì tìm giá trị 0.
 # Workload bị gỡ hoặc scale về 0 có chủ đích (chạy theo pha trên student) không kích hoạt alert.
 # Test: tests/alerts/platform-alerts.test.yaml
 apiVersion: monitoring.coreos.com/v1
@@ -24,6 +25,7 @@ spec:
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.deployment }} không có pod nào sẵn sàng"
             description: "Kiểm tra: kubectl -n {{ $labels.namespace }} describe deploy/{{ $labels.deployment }}. Riêng kv-sync lỗi nghĩa là không đọc được Key Vault."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#platformdeploymentunavailable"
         - alert: PlatformContainerOOMKilled
           expr: |
             increase(kube_pod_container_status_restarts_total{namespace=~"airflow|feast|flink|kafka|mlflow|monitoring|ray|serving|traefik"}[15m]) > 0
@@ -33,21 +35,21 @@ spec:
           annotations:
             summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) bị OOMKilled"
             description: "Container vượt memory limit và đã khởi động lại. Xem mức dùng RAM trước khi tăng limit vì node student chỉ có 8 GiB."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#platformcontaineroomkilled"
 
     - name: platform.streaming
       rules:
         - alert: KafkaBrokerNotReady
           expr: |
-            max by (namespace, pod) (
-              kube_pod_status_ready{namespace="kafka", condition="true"}
-                * on (namespace, pod) group_left ()
-              max by (namespace, pod) (kube_pod_container_info{namespace="kafka", container="kafka"})
-            ) == 0
+            max by (namespace, pod) (kube_pod_info{namespace="kafka", pod=~"tracking-(dual|broker|controller)-[0-9]+"})
+              unless on (namespace, pod)
+            (max by (namespace, pod) (kube_pod_status_ready{namespace="kafka", condition="true"}) == 1)
           for: 5m
           labels: { severity: critical }
           annotations:
             summary: "Kafka broker {{ $labels.pod }} không sẵn sàng"
             description: "Student chỉ có một broker: producer, Flink và feast-ingest đều dừng. Kiểm tra: kubectl -n kafka describe pod {{ $labels.pod }}"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#kafkabrokernotready"
         - alert: FlinkTaskManagerMissing
           expr: |
             kube_deployment_status_replicas_available{namespace="flink", deployment="schema-validation"} > 0
@@ -58,6 +60,7 @@ spec:
           annotations:
             summary: "Flink có JobManager nhưng không có TaskManager sẵn sàng"
             description: "Job schema-validation không xử lý sự kiện. Thường do node data hết tài nguyên: kubectl -n flink get pods,events"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#flinktaskmanagermissing"
         - alert: FlinkJobManagerUnavailable
           expr: |
             kube_deployment_status_replicas_available{namespace="flink", deployment="schema-validation"} == 0
@@ -68,6 +71,7 @@ spec:
           annotations:
             summary: "Flink JobManager không sẵn sàng"
             description: "Kiểm tra: kubectl -n flink describe flinkdeployment schema-validation"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#flinkjobmanagerunavailable"
 
     - name: platform.airflow
       rules:
@@ -82,6 +86,7 @@ spec:
           annotations:
             summary: "Task Airflow lỗi: {{ $labels.pod }}"
             description: "Tên pod gồm DAG và task. Xem log trong Airflow UI; lần retry sau có thể đã thành công."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#airflowtaskpodfailed"
         - alert: AirflowPodPending
           expr: kube_pod_status_phase{namespace="airflow", phase="Pending"} == 1
           for: 15m
@@ -89,17 +94,21 @@ spec:
           annotations:
             summary: "Pod Airflow {{ $labels.pod }} Pending quá 15 phút"
             description: "Thường do node apps hết CPU/RAM: kubectl -n airflow describe pod {{ $labels.pod }}"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#airflowpodpending"
 
     - name: platform.serving
       rules:
         - alert: ServingHeadNotReady
           expr: |
-            max by (namespace) (kube_pod_status_ready{namespace="serving", pod=~".*-head-.*", condition="true"}) == 0
+            max by (namespace) (kube_pod_info{namespace="serving", pod=~".*-head-.*"})
+              unless on (namespace)
+            (max by (namespace) (kube_pod_status_ready{namespace="serving", pod=~".*-head-.*", condition="true"}) == 1)
           for: 5m
           labels: { severity: critical }
           annotations:
             summary: "API dự đoán không phục vụ được: không có Ray head sẵn sàng"
             description: "Kiểm tra: kubectl -n serving get rayservice,pods"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servingheadnotready"
         - alert: ServingApplicationUnhealthy
           # 1 = DEPLOY_FAILED, 2 = UNHEALTHY
           expr: max by (application) (ray_serve_application_status) <= 2 and max by (application) (ray_serve_application_status) >= 1
@@ -108,6 +117,7 @@ spec:
           annotations:
             summary: "Ray Serve application {{ $labels.application }} không khỏe"
             description: "Trạng thái {{ $value }} (1 = DEPLOY_FAILED, 2 = UNHEALTHY). Kiểm tra log Ray head, Feast và alias model current trong MLflow."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servingapplicationunhealthy"
         - alert: ServingHighErrorRate
           # Cần tối thiểu 20 request trong 10 phút để một vài request lỗi lẻ không kích hoạt alert
           expr: |
@@ -120,6 +130,7 @@ spec:
           annotations:
             summary: "Tỷ lệ lỗi API {{ $labels.application }} là {{ $value | humanizePercentage }}"
             description: "Ngưỡng 5% trong 10 phút. Bao gồm cả lỗi 4xx do client gửi sai dữ liệu."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servinghigherrorrate"
         - alert: ServingHighLatency
           # Ngưỡng khởi đầu, chưa dựa trên load test. Điều chỉnh khi có số đo thật.
           expr: |
@@ -131,3 +142,4 @@ spec:
           annotations:
             summary: "p95 latency của {{ $labels.application }} là {{ $value | humanize }} ms"
             description: "Ngưỡng 2000 ms. Kiểm tra CPU của node data và thời gian phản hồi của Feast."
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servinghighlatency"
