@@ -6,7 +6,7 @@ resources: [../../base]
 images:
   - name: ray-image
     newName: easymlopsstudent8v9tw.azurecr.io/easymlops/ray
-    newTag: 51beeaa10e688abe2d84f4be291ca80bf8c8433a
+    newTag: 27b0f1c2bca9f76e7b4f5481a36a1b08af162440
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
   - name: ray-config
