@@ -75,87 +75,37 @@ jobs:
         run: |
           set -euo pipefail
 
-          declare -A selected=(
-            [producer]=false
-            [kafka-connect]=false
-            [flink-jobs]=false
-            [airflow]=false
-            [feast]=false
-            [mlflow]=false
-            [ray]=false
-            [serving]=false
-          )
-
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            if [[ "$INPUT_IMAGE" == "all" ]]; then
-              for image in "${!selected[@]}"; do
-                selected[$image]=true
-              done
-            else
-              selected[$INPUT_IMAGE]=true
-            fi
-          else
-            if [[ "$BASE_SHA" =~ ^0+$ ]]; then
-              changed_files=$(git diff-tree --no-commit-id --name-only -r "$HEAD_SHA")
-            else
-              changed_files=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-            fi
-
-            while IFS= read -r file; do
-              [[ -z "$file" ]] && continue
-              case "$file" in
-                images/producer/*|src/producer/*)
-                  selected[producer]=true ;;
-                images/kafka-connect/*)
-                  selected[kafka-connect]=true ;;
-                images/flink/*|src/streaming/*)
-                  selected[flink-jobs]=true ;;
-                images/airflow/*|src/orchestration/*)
-                  selected[airflow]=true ;;
-                images/feast/*|src/feature_stores/*)
-                  selected[feast]=true ;;
-                images/mlflow/*)
-                  selected[mlflow]=true ;;
-                images/ray/*)
-                  selected[ray]=true ;;
-                images/serving/*|src/serving/*)
-                  selected[serving]=true ;;
-              esac
-            done <<< "$changed_files"
-          fi
-
+          # paths = toàn bộ input của image (Dockerfile + mã nguồn được COPY). Dùng cho cả việc
+          # phát hiện thay đổi lẫn chọn image để promote (.github/scripts/promote-image.sh).
           all_images='[
-            {"image":"producer","dockerfile":"images/producer/Dockerfile","context":"src/producer"},
-            {"image":"kafka-connect","dockerfile":"images/kafka-connect/Dockerfile","context":"images/kafka-connect"},
-            {"image":"flink-jobs","dockerfile":"images/flink/Dockerfile","context":"."},
-            {"image":"airflow","dockerfile":"images/airflow/Dockerfile","context":"src/orchestration"},
-            {"image":"feast","dockerfile":"images/feast/Dockerfile","context":"src/feature_stores"},
-            {"image":"mlflow","dockerfile":"images/mlflow/Dockerfile","context":"images/mlflow"},
-            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray"},
-            {"image":"serving","dockerfile":"images/serving/Dockerfile","context":"src/serving"}
+            {"image":"producer","dockerfile":"images/producer/Dockerfile","context":"src/producer","paths":"images/producer src/producer"},
+            {"image":"kafka-connect","dockerfile":"images/kafka-connect/Dockerfile","context":"images/kafka-connect","paths":"images/kafka-connect"},
+            {"image":"flink-jobs","dockerfile":"images/flink/Dockerfile","context":".","paths":"images/flink src/streaming"},
+            {"image":"airflow","dockerfile":"images/airflow/Dockerfile","context":"src/orchestration","paths":"images/airflow src/orchestration"},
+            {"image":"feast","dockerfile":"images/feast/Dockerfile","context":"src/feature_stores","paths":"images/feast src/feature_stores"},
+            {"image":"mlflow","dockerfile":"images/mlflow/Dockerfile","context":"images/mlflow","paths":"images/mlflow"},
+            {"image":"ray","dockerfile":"images/ray/Dockerfile","context":"images/ray","paths":"images/ray"},
+            {"image":"serving","dockerfile":"images/serving/Dockerfile","context":"src/serving","paths":"images/serving src/serving"}
           ]'
 
-          matrix=$(jq -cn \
-            --argjson all "$all_images" \
-            --arg producer "${selected[producer]}" \
-            --arg kafka "${selected[kafka-connect]}" \
-            --arg flink "${selected[flink-jobs]}" \
-            --arg airflow "${selected[airflow]}" \
-            --arg feast "${selected[feast]}" \
-            --arg mlflow "${selected[mlflow]}" \
-            --arg ray "${selected[ray]}" \
-            --arg serving "${selected[serving]}" \
-            '$all | map(select(
-              (.image == "producer" and $producer == "true") or
-              (.image == "kafka-connect" and $kafka == "true") or
-              (.image == "flink-jobs" and $flink == "true") or
-              (.image == "airflow" and $airflow == "true") or
-              (.image == "feast" and $feast == "true") or
-              (.image == "mlflow" and $mlflow == "true") or
-              (.image == "ray" and $ray == "true") or
-              (.image == "serving" and $serving == "true")
-            )) | {include:.}'
-          )
+          selected=()
+          while IFS=$'\t' read -r image paths; do
+            read -ra path_list <<< "$paths"
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              if [[ "$INPUT_IMAGE" == "all" || "$INPUT_IMAGE" == "$image" ]]; then
+                selected+=("$image")
+              fi
+            # Nhánh mới tạo hoặc force-push: không có mốc so sánh nên chọn tất cả
+            elif ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+              selected+=("$image")
+            elif ! git diff --quiet "$BASE_SHA" "$HEAD_SHA" -- "${path_list[@]}"; then
+              selected+=("$image")
+            fi
+          done < <(jq -r '.[] | [.image, .paths] | @tsv' <<< "$all_images")
+
+          matrix=$(jq -cn --argjson all "$all_images" \
+            '{include: ($all | map(select(.image | IN($ARGS.positional[]))))}' \
+            --args "${selected[@]}")
 
           # Promote every selected image; do not restrict promotion to a fixed image list.
           promote_matrix="$matrix"
@@ -263,58 +213,23 @@ jobs:
       matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
 
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Validate source and promote immutable digest to Test ACR
+      - name: Promote immutable digest to Test ACR
         env:
           SOURCE_ACR: ${{ secrets.ACR_NAME_STUDENT }}
           TARGET_ACR: ${{ secrets.ACR_NAME_TEST }}
           IMAGE_NAME: ${{ matrix.image }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          IMAGE_REPOSITORY="easymlops/$IMAGE_NAME"
-          IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
-
-          echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
-          if ! SOURCE_DIGEST=$(az acr repository show \
-            --name "$SOURCE_ACR" \
-            --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv); then
-            echo "::error::Source image does not exist or cannot be read: $SOURCE_ACR/$IMAGE_REFERENCE"
-            exit 1
-          fi
-
-          if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Source image returned an invalid digest: $SOURCE_DIGEST"
-            exit 1
-          fi
-
-          echo "Promoting immutable source digest: $SOURCE_DIGEST"
-          az acr import --name "$TARGET_ACR" \
-            --source "$SOURCE_ACR.azurecr.io/$IMAGE_REPOSITORY@$SOURCE_DIGEST" \
-            --image "$IMAGE_REFERENCE" \
-            --force
-
-          if ! TARGET_DIGEST=$(az acr repository show \
-            --name "$TARGET_ACR" \
-            --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv); then
-            echo "::error::Target image is missing after import: $TARGET_ACR/$IMAGE_REFERENCE"
-            exit 1
-          fi
-
-          if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
-            echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
-            exit 1
-          fi
-
-          echo "Promotion verified: $IMAGE_REFERENCE -> $TARGET_DIGEST"
+          IMAGE_PATHS: ${{ matrix.paths }}
+        run: .github/scripts/promote-image.sh
 
   promote-prod:
     if: |
@@ -334,55 +249,20 @@ jobs:
       matrix: ${{ fromJSON(needs.detect.outputs.promote_matrix) }}
 
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Validate source and promote immutable digest to Prod ACR
+      - name: Promote immutable digest to Prod ACR
         env:
           SOURCE_ACR: ${{ secrets.ACR_NAME_TEST }}
           TARGET_ACR: ${{ secrets.ACR_NAME_PROD }}
           IMAGE_NAME: ${{ matrix.image }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          IMAGE_REPOSITORY="easymlops/$IMAGE_NAME"
-          IMAGE_REFERENCE="$IMAGE_REPOSITORY:$IMAGE_TAG"
-
-          echo "Checking source image: $SOURCE_ACR.azurecr.io/$IMAGE_REFERENCE"
-          if ! SOURCE_DIGEST=$(az acr repository show \
-            --name "$SOURCE_ACR" \
-            --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv); then
-            echo "::error::Source image does not exist or cannot be read: $SOURCE_ACR/$IMAGE_REFERENCE"
-            exit 1
-          fi
-
-          if [[ ! "$SOURCE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-            echo "::error::Source image returned an invalid digest: $SOURCE_DIGEST"
-            exit 1
-          fi
-
-          echo "Promoting immutable source digest: $SOURCE_DIGEST"
-          az acr import --name "$TARGET_ACR" \
-            --source "$SOURCE_ACR.azurecr.io/$IMAGE_REPOSITORY@$SOURCE_DIGEST" \
-            --image "$IMAGE_REFERENCE" \
-            --force
-
-          if ! TARGET_DIGEST=$(az acr repository show \
-            --name "$TARGET_ACR" \
-            --image "$IMAGE_REFERENCE" \
-            --query digest -o tsv); then
-            echo "::error::Target image is missing after import: $TARGET_ACR/$IMAGE_REFERENCE"
-            exit 1
-          fi
-
-          if [[ "$TARGET_DIGEST" != "$SOURCE_DIGEST" ]]; then
-            echo "::error::Digest mismatch after promotion. Source=$SOURCE_DIGEST Target=$TARGET_DIGEST"
-            exit 1
-          fi
-
-          echo "Promotion verified: $IMAGE_REFERENCE -> $TARGET_DIGEST"
+          IMAGE_PATHS: ${{ matrix.paths }}
+        run: .github/scripts/promote-image.sh
