@@ -63,7 +63,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [[ ! -s "$SUMMARY_FILE" ]]; then
-            echo "Mọi tag đã khớp source, không cần PR."
+            echo "Không có tag nào cần cập nhật. Nếu bước Cập nhật tag có cảnh báo, image đó cần được build trước."
             exit 0
           fi
           title="chore(gitops): update student image tags"

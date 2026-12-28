@@ -28,7 +28,7 @@ while IFS=$'\t' read -r image paths file; do
   rc=0
   latest=$(.github/scripts/resolve-image-tag.sh "$ACR_NAME" "$image" "${path_list[@]}" < /dev/null) || rc=$?
   if [[ $rc -eq 2 ]]; then
-    echo "::warning::$image: tag ${current:0:7} đã cũ nhưng ACR chưa có image build từ source hiện tại. Kiểm tra workflow images."
+    echo "::warning::$image: tag ${current:0:7} đã cũ nhưng ACR chưa có image build từ source hiện tại. Chạy workflow images cho $image."
     continue
   elif [[ $rc -ne 0 ]]; then
     echo "::error::$image: không đọc được tag từ ACR"
