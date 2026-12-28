@@ -18,6 +18,7 @@ tests:
             exp_annotations:
               summary: "feast/kv-sync không có pod nào sẵn sàng"
               description: "Kiểm tra: kubectl -n feast describe deploy/kv-sync. Riêng kv-sync lỗi nghĩa là không đọc được Key Vault."
+              runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#platformdeploymentunavailable"
 
   - name: OOMKilled chỉ báo khi vừa restart
     interval: 1m
@@ -28,13 +29,35 @@ tests:
       - { expr: 'count(ALERTS{alertname="PlatformContainerOOMKilled",alertstate="firing"})', eval_time: 10m, exp_samples: [{ labels: "{}", value: 1 }] }
       - { expr: 'count(ALERTS{alertname="PlatformContainerOOMKilled",alertstate="firing"})', eval_time: 40m, exp_samples: [] }
 
+  - name: Pod Pending chưa được xếp node (không có kube_pod_status_ready) vẫn phải báo
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_info{namespace="kafka",pod="tracking-dual-0"}', values: "1x20" }
+      - { series: 'kube_pod_info{namespace="serving",pod="serving-raycluster-a-head-b"}', values: "1x20" }
+    promql_expr_test:
+      - expr: 'count by (alertname) (ALERTS{alertstate="firing"})'
+        eval_time: 10m
+        exp_samples:
+          - { labels: '{alertname="KafkaBrokerNotReady"}', value: 1 }
+          - { labels: '{alertname="ServingHeadNotReady"}', value: 1 }
+
+  - name: Broker và Ray head sẵn sàng thì không báo
+    interval: 1m
+    input_series:
+      - { series: 'kube_pod_info{namespace="kafka",pod="tracking-dual-0"}', values: "1x20" }
+      - { series: 'kube_pod_status_ready{namespace="kafka",pod="tracking-dual-0",condition="true"}', values: "1x20" }
+      - { series: 'kube_pod_info{namespace="serving",pod="serving-raycluster-a-head-b"}', values: "1x20" }
+      - { series: 'kube_pod_status_ready{namespace="serving",pod="serving-raycluster-a-head-b",condition="true"}', values: "1x20" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS)', eval_time: 15m, exp_samples: [] }
+
   - name: Kafka broker không sẵn sàng; entity operator không tính là broker
     interval: 1m
     input_series:
       - { series: 'kube_pod_status_ready{namespace="kafka",pod="tracking-dual-0",condition="true"}', values: "0x20" }
-      - { series: 'kube_pod_container_info{namespace="kafka",pod="tracking-dual-0",container="kafka"}', values: "1x20" }
+      - { series: 'kube_pod_info{namespace="kafka",pod="tracking-dual-0"}', values: "1x20" }
       - { series: 'kube_pod_status_ready{namespace="kafka",pod="tracking-entity-operator-a",condition="true"}', values: "0x20" }
-      - { series: 'kube_pod_container_info{namespace="kafka",pod="tracking-entity-operator-a",container="topic-operator"}', values: "1x20" }
+      - { series: 'kube_pod_info{namespace="kafka",pod="tracking-entity-operator-a"}', values: "1x20" }
     promql_expr_test:
       - expr: 'count by (pod) (ALERTS{alertname="KafkaBrokerNotReady",alertstate="firing"})'
         eval_time: 10m
@@ -69,11 +92,13 @@ tests:
             exp_annotations:
               summary: "Task Airflow lỗi: training-pipeline-tune-abc"
               description: "Tên pod gồm DAG và task. Xem log trong Airflow UI; lần retry sau có thể đã thành công."
+              runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#airflowtaskpodfailed"
       - { eval_time: 370m, alertname: AirflowTaskPodFailed, exp_alerts: [] }
 
   - name: Serving lỗi nhiều, chậm và không khỏe
     interval: 1m
     input_series:
+      - { series: 'kube_pod_info{namespace="serving",pod="serving-raycluster-a-head-b"}', values: "1x40" }
       - { series: 'kube_pod_status_ready{namespace="serving",pod="serving-raycluster-a-head-b",condition="true"}', values: "0x40" }
       - { series: 'ray_serve_application_status{application="bad"}', values: "2x40" }
       - { series: 'ray_serve_application_status{application="good"}', values: "6x40" }

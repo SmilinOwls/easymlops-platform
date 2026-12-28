@@ -2,6 +2,8 @@
 
 Prometheus đánh giá rule, Alertmanager gửi Telegram. Alert riêng nằm ở `gitops/apps/observability-dashboards/base/platform-alerts.yaml`; các alert về node, ổ đĩa, PVC và CrashLoop là rule mặc định của `kube-prometheus-stack`.
 
+Mỗi tin nhắn có link đến [runbook](../runbooks/alerts.md) tương ứng.
+
 ## 1. Tạo bot và lấy chat ID
 
 1. Nhắn `/newbot` cho [@BotFather](https://t.me/BotFather) và lưu token.

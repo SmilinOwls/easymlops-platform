@@ -9,10 +9,10 @@ on:
         options: [student, prod, test]
   push:
     branches: [main, prod, test]
-    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/scripts/test-alert-rules.sh", "tests/alerts/**", ".github/actions/setup-gitops-tools/**"]
+    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/scripts/test-alert-rules.sh", "tests/alerts/**", "docs/runbooks/alerts.md", ".github/actions/setup-gitops-tools/**"]
   pull_request:
     branches: [main, prod, test]
-    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/scripts/test-alert-rules.sh", "tests/alerts/**", ".github/actions/setup-gitops-tools/**"]
+    paths: ["gitops/**", ".github/workflows/gitops-validate.yml", ".github/scripts/validate-gitops.sh", ".github/scripts/test-alert-rules.sh", "tests/alerts/**", "docs/runbooks/alerts.md", ".github/actions/setup-gitops-tools/**"]
 
 permissions:
   contents: read

@@ -225,6 +225,8 @@ DAG `data_pipeline` chạy mỗi giờ và `training_pipeline` chạy mỗi tu�
 
 ## Vận hành và giới hạn
 
+Xử lý alert, rollback và khôi phục dữ liệu: xem [runbook](docs/runbooks/README.md).
+
 - Với quota student, cần cân đối CPU/memory requests và có thể chạy streaming, training, serving theo từng pha. Kafka, Flink, Ray training và Ray Serve cùng dùng một node `data`. Không có kết quả xác nhận toàn bộ stack chịu tải đồng thời.
 - Khi Pod Pending, kiểm tra allocatable, requests, node selector và taint/toleration trước khi tăng tài nguyên.
 - Khi API lỗi, kiểm tra RayService, endpoints, Feast và alias model trong MLflow. Khi metric không cập nhật, kiểm tra Prometheus targets, PodMonitor và NetworkPolicy.
