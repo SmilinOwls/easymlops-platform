@@ -1,0 +1,10 @@
+[
+  {"image": "producer", "dockerfile": "images/producer/Dockerfile", "context": "src/producer", "paths": "images/producer src/producer", "gitops": "gitops/jobs/producer/kustomization.yaml"},
+  {"image": "kafka-connect", "dockerfile": "images/kafka-connect/Dockerfile", "context": "images/kafka-connect", "paths": "images/kafka-connect", "gitops": null},
+  {"image": "flink-jobs", "dockerfile": "images/flink/Dockerfile", "context": ".", "paths": "images/flink src/streaming", "gitops": "gitops/apps/flink/overlays/student/kustomization.yaml"},
+  {"image": "airflow", "dockerfile": "images/airflow/Dockerfile", "context": "src/orchestration", "paths": "images/airflow src/orchestration", "gitops": "gitops/values/airflow/student.yaml"},
+  {"image": "feast", "dockerfile": "images/feast/Dockerfile", "context": "src/feature_stores", "paths": "images/feast src/feature_stores", "gitops": "gitops/apps/feast/overlays/student/kustomization.yaml"},
+  {"image": "mlflow", "dockerfile": "images/mlflow/Dockerfile", "context": "images/mlflow", "paths": "images/mlflow", "gitops": "gitops/apps/mlflow/overlays/student/kustomization.yaml"},
+  {"image": "ray", "dockerfile": "images/ray/Dockerfile", "context": "images/ray", "paths": "images/ray", "gitops": "gitops/apps/ray/overlays/student/kustomization.yaml"},
+  {"image": "serving", "dockerfile": "images/serving/Dockerfile", "context": "src/serving", "paths": "images/serving src/serving", "gitops": "gitops/apps/serving/overlays/student/kustomization.yaml"}
+]

@@ -1,0 +1,17 @@
+name: setup-gitops-tools
+description: Cài kustomize và kubeconform (ghim phiên bản và checksum)
+runs:
+  using: composite
+  steps:
+    - name: Cài kustomize + kubeconform
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        curl -fsSLo kustomize.tgz https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv5.8.3/kustomize_v5.8.3_linux_amd64.tar.gz
+        curl -fsSLo kubeconform.tgz https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
+        sha256sum -c - <<'SUMS'
+        cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61  kustomize.tgz
+        9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  kubeconform.tgz
+        SUMS
+        sudo tar xzf kustomize.tgz -C /usr/local/bin kustomize
+        sudo tar xzf kubeconform.tgz -C /usr/local/bin kubeconform

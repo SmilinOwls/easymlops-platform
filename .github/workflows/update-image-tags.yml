@@ -1,0 +1,94 @@
+name: update-image-tags
+# Sau khi build image trên main, mở (hoặc cập nhật) một PR đổi tag trong GitOps của student.
+# Merge PR đó là bước duyệt deploy; Argo CD sync sau khi merge.
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [images]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-image-tags
+  cancel-in-progress: false
+
+jobs:
+  update:
+    # Chạy cả khi build lỗi một phần: script chỉ dùng image thật sự có trong ACR
+    if: |
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event != 'pull_request' &&
+        github.event.workflow_run.conclusion != 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: student
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    defaults: { run: { shell: bash } }
+    env:
+      BRANCH: ci/update-image-tags
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Cập nhật tag
+        env:
+          ACR_NAME: ${{ secrets.ACR_NAME_STUDENT }}
+          SUMMARY_FILE: ${{ runner.temp }}/changes.md
+        run: .github/scripts/update-image-tags.sh
+
+      # PR tạo bằng GITHUB_TOKEN không kích hoạt workflow khác, nên validate ngay tại đây
+      - uses: ./.github/actions/setup-gitops-tools
+      - name: Validate GitOps
+        run: .github/scripts/validate-gitops.sh student
+
+      - name: Mở hoặc cập nhật PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY_FILE: ${{ runner.temp }}/changes.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [[ ! -s "$SUMMARY_FILE" ]]; then
+            echo "Mọi tag đã khớp source, không cần PR."
+            exit 0
+          fi
+          title="chore(gitops): update student image tags"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Tag image của student cũ hơn source trên \`main\`. Merge PR này để Argo CD deploy."
+            echo
+            echo "| Image | Tag cũ | Tag mới |"
+            echo "|---|---|---|"
+            cat "$SUMMARY_FILE"
+            echo
+            echo "- \`gitops-validate\` đã chạy đạt trong [lượt workflow này]($RUN_URL), vì PR do CI tạo không tự kích hoạt workflow."
+            echo "- \`producer\` là Job chạy tay, merge không tự chạy lại."
+          } > "$body"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit -am "$title"
+          git push --force origin "$BRANCH"
+
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [[ -n "$number" ]]; then
+            gh pr edit "$number" --body-file "$body"
+          elif ! gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$body"; then
+            echo "::error::Nhánh $BRANCH đã được push nhưng không tạo được PR. Bật Settings > Actions > General > Allow GitHub Actions to create and approve pull requests."
+            exit 1
+          fi
