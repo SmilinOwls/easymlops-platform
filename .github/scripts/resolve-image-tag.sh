@@ -12,12 +12,20 @@ shift 2
 tags=$(az acr repository show-tags --name "$acr" --repository "easymlops/$image" \
   --orderby time_desc -o tsv) || exit 1
 
+total=0 known=0
 while IFS= read -r candidate; do
+  [[ -n "$candidate" ]] || continue
+  total=$((total + 1))
   [[ "$candidate" =~ ^[0-9a-f]{40}$ ]] || continue
   git cat-file -e "$candidate^{commit}" 2>/dev/null || continue
+  known=$((known + 1))
   if git diff --quiet "$candidate" HEAD -- "$@"; then
     echo "$candidate"
     exit 0
   fi
 done <<< "$tags"
+{
+  echo "$image: ACR có $total tag, $known tag là commit có trong repo, không tag nào khớp source tại HEAD. Mới nhất:"
+  head -n 5 <<< "$tags" | sed 's/^/  /'
+} >&2
 exit 2

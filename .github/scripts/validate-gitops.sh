@@ -19,8 +19,13 @@ for dir in gitops/apps/platform-baseline gitops/apps/edge gitops/apps/*/overlays
     error "kustomize build lỗi: $dir"
   elif [[ ! -s "$rendered" ]]; then
     error "kustomize build không sinh ra resource nào: $dir"
-  elif ! kubeconform -strict -ignore-missing-schemas -summary "$rendered"; then
+  # Đọc qua stdin: khi nhận đường dẫn, kubeconform lặng lẽ bỏ qua file không có đuôi .yaml
+  elif ! result=$(kubeconform -strict -ignore-missing-schemas -summary - < "$rendered"); then
+    echo "$result"
     error "kubeconform lỗi: $dir"
+  else
+    echo "$result"
+    [[ "$result" != *"Summary: 0 resource"* ]] || error "kubeconform không kiểm tra resource nào: $dir"
   fi
 done
 
