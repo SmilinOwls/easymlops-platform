@@ -12,20 +12,44 @@ locals {
   compact = "easymlops${var.env}${random_string.suffix.result}"
   tags    = { project = "easymlops", env = var.env, managed_by = "terraform" }
 
-  # ServiceAccount phải trùng với tên mà chart/operator tạo ra
+  # ServiceAccount phải trùng với tên mà chart/operator tạo ra.
+  # secrets = đúng các secret workload mount qua SecretProviderClass; quyền đọc cấp theo từng secret,
+  # không cấp trên cả vault. Thêm objectName mới trong gitops thì phải thêm tên ở đây.
   workloads = {
-    airflow       = { namespace = "airflow", service_account = "airflow-worker", storage = true }
-    ray           = { namespace = "ray", service_account = "ray", storage = true }
-    mlflow        = { namespace = "mlflow", service_account = "mlflow", storage = true }
-    kafka-connect = { namespace = "kafka", service_account = "tracking-connect-connect", storage = true }
-    flink         = { namespace = "flink", service_account = "flink-job", storage = true }
-    feast         = { namespace = "feast", service_account = "feast", storage = false }
-    serving       = { namespace = "serving", service_account = "serving", storage = false }
+    airflow = { namespace = "airflow", service_account = "airflow-worker", storage = true, secrets = [] }
+    ray     = { namespace = "ray", service_account = "ray", storage = true, secrets = [] }
+    mlflow  = { namespace = "mlflow", service_account = "mlflow", storage = true, secrets = ["mlflow-backend-uri"] }
+    # Khi bật CDC: tạo secret cdc-db-password bằng Terraform rồi thêm vào local.secret_ids và danh sách này
+    kafka-connect = { namespace = "kafka", service_account = "tracking-connect-connect", storage = true, secrets = [] }
+    flink         = { namespace = "flink", service_account = "flink-job", storage = true, secrets = [] }
+    feast         = { namespace = "feast", service_account = "feast", storage = false, secrets = [] }
+    serving       = { namespace = "serving", service_account = "serving", storage = false, secrets = [] }
     # Giai đoạn 4: Job tạo role DB và các Deployment kv-sync (mount CSI để đồng bộ secret Key Vault -> K8s Secret)
-    db-bootstrap    = { namespace = "db-bootstrap", service_account = "db-bootstrap", storage = false }
-    kv-sync-airflow = { namespace = "airflow", service_account = "kv-sync", storage = false }
-    kv-sync-feast   = { namespace = "feast", service_account = "kv-sync", storage = false }
+    db-bootstrap = {
+      namespace = "db-bootstrap", service_account = "db-bootstrap", storage = false
+      secrets = [
+        "pg-admin-password", "pg-airflow-password", "pg-mlflow-password",
+        "pg-superset-password", "pg-dwh-password", "pg-feast-password",
+      ]
+    }
+    kv-sync-airflow = {
+      namespace = "airflow", service_account = "kv-sync", storage = false
+      secrets = [
+        "airflow-metadata-connection", "airflow-fernet-key",
+        "airflow-webserver-secret-key", "airflow-conn-postgres-dwh",
+      ]
+    }
+    kv-sync-feast = {
+      namespace = "feast", service_account = "kv-sync", storage = false
+      secrets   = ["pg-feast-password", "pg-dwh-password", "redis-incluster-password"]
+    }
   }
+
+  # Tên secret -> resource ID. Tên sai trong local.workloads sẽ làm plan lỗi thay vì thiếu quyền lúc chạy.
+  secret_ids = merge(
+    module.postgres.secret_ids,
+    { for name, s in azurerm_key_vault_secret.composed : name => s.resource_versionless_id },
+  )
 }
 
 resource "azurerm_resource_group" "this" {
@@ -142,7 +166,7 @@ module "identity" {
   rg_name            = azurerm_resource_group.this.name
   oidc_issuer_url    = module.aks.oidc_issuer_url
   storage_account_id = module.storage.id
-  key_vault_id       = module.keyvault.id
+  secret_ids         = local.secret_ids
   workloads          = local.workloads
   tags               = local.tags
 }
