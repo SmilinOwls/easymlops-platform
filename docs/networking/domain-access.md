@@ -29,9 +29,14 @@ Bản ghi DNS wildcard sẽ bao phủ các hostname sau:
 
 - `airflow.tungo232.dpdns.org`
 - `mlflow.tungo232.dpdns.org`
-- `ray.tungo232.dpdns.org`
 - `feast.tungo232.dpdns.org`
 - `serving.tungo232.dpdns.org`
+
+Ray Dashboard **không** được công khai: Ray Jobs API cho phép chạy code tùy ý trong cluster. Truy cập qua port-forward:
+
+```bash
+kubectl -n ray port-forward svc/ray-head-svc 8265
+```
 
 Lưu ý: DNS wildcard không đồng nghĩa với chứng chỉ TLS wildcard. cert-manager sử dụng HTTP-01 để cấp một chứng chỉ riêng cho từng hostname.
 
@@ -72,9 +77,9 @@ Trước khi đồng bộ các workload Ingress, cần xác nhận:
 - TCP 80/443 từ Internet đến Traefik được phép.
 - Secret `traefik-dashboard-auth` đã tồn tại trong namespace `traefik`.
 
-Các Kustomization của Airflow, Feast, MLflow, Ray và Serving hiện đã tham chiếu `base/optional/ingress.yaml`. Khi Argo CD sync các workload, cert-manager sẽ tạo Certificate và thực hiện HTTP-01 challenge.
+Các Kustomization của Airflow, Feast, MLflow và Serving hiện đã tham chiếu `base/optional/ingress.yaml`. Khi Argo CD sync các workload, cert-manager sẽ tạo Certificate và thực hiện HTTP-01 challenge.
 
-NetworkPolicy `allow-traefik-to-acme-solver` được khai báo cho năm namespace workload, chỉ cho phép Pod Traefik truy cập Pod solver mang label `acme.cert-manager.io/http01-solver: "true"` trên TCP 8089. Đây là cổng mặc định của HTTP-01 solver; nếu cert-manager được cấu hình cổng khác, cần cập nhật policy tương ứng.
+NetworkPolicy `allow-traefik-to-acme-solver` được khai báo cho bốn namespace workload, chỉ cho phép Pod Traefik truy cập Pod solver mang label `acme.cert-manager.io/http01-solver: "true"` trên TCP 8089. Đây là cổng mặc định của HTTP-01 solver; nếu cert-manager được cấu hình cổng khác, cần cập nhật policy tương ứng.
 
 **Lưu ý:** issuer đang trỏ đến Let's Encrypt Production. Khi thử nghiệm cấu hình challenge lần đầu, nên dùng ACME staging trên một issuer riêng để tránh chạm rate limit production. Có thể bổ sung email vận hành trong trường `spec.acme.email` của ClusterIssuer để nhận thông báo từ Let's Encrypt.
 
@@ -100,4 +105,5 @@ Kết quả mong đợi sau khi Ingress được bật và issuer sẵn sàng:
 - Không expose Kafka, PostgreSQL, Redis, các cổng Ray GCS/client hoặc endpoint nội bộ của operator ra Internet.
 - Giữ traffic giữa các ứng dụng trên Kubernetes Service; không sử dụng public hostname cho giao tiếp nội bộ.
 - BasicAuth chỉ là lớp kiểm soát truy cập đơn giản, không thay thế SSO hoặc phân quyền theo từng người dùng. Với môi trường production cần mức bảo vệ cao hơn, hãy cân nhắc VPN hoặc identity-aware proxy.
-- Ray Dashboard và model prediction API là các giao diện vận hành; giới hạn người được cấp thông tin xác thực và rotate thông tin xác thực nếu nghi ngờ bị lộ.
+- Không tạo Ingress cho Ray Dashboard/Jobs API.
+- Airflow, MLflow và model prediction API dùng chung một BasicAuth; giới hạn người được cấp thông tin xác thực và rotate thông tin xác thực nếu nghi ngờ bị lộ.
