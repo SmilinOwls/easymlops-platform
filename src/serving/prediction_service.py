@@ -16,6 +16,39 @@ from mlflow.tracking import MlflowClient
 from ray import serve
 
 MODEL_ALIAS = "current"
+# Model cũ có thể không lưu tên feature: thứ tự cột lúc train của các version đó
+LEGACY_FEATURES = [
+    "brand",
+    "price",
+    "event_weekday",
+    "category_code_level1",
+    "category_code_level2",
+    "activity_count",
+]
+
+
+def _category_key(value) -> str:
+    """Khóa của mapping là chuỗi (JSON); số nguyên từ Feast có thể về dạng 2.0."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value)
+
+
+def prepare_features(rows: List[Dict], feature_names: List[str], mappings: Dict):
+    """Ma trận đúng cột, đúng thứ tự lúc train, và cờ đủ feature của từng dòng.
+
+    Cột nào có trong mappings thì lúc train đã được mã hóa, nên ở đây cũng phải mã hóa.
+    """
+    complete = [all(r.get(n) is not None for n in feature_names) for r in rows]
+    df = pd.DataFrame([{n: r.get(n) for n in feature_names} for r in rows], columns=feature_names)
+    for name in feature_names:
+        if name in mappings:
+            mapping = {str(k): v for k, v in mappings[name].items()}
+            df[name] = [mapping.get(_category_key(v), -1) for v in df[name]]
+            df[name] = df[name].astype("int32")
+        else:
+            df[name] = pd.to_numeric(df[name], errors="coerce").fillna(0).astype("float32")
+    return df, complete
 
 
 @serve.deployment(num_replicas=1)
@@ -103,32 +136,8 @@ class PredictionService:
                 span.set_attribute("model.version", str(version))
 
                 with self.tracer.start_span("prepare_features") as prep_span:  # noqa: F841
-                    df = pd.DataFrame(features)
-
-                    numeric_cols = {
-                        "price": "float32",
-                        "event_weekday": "int32",
-                        "activity_count": "int32",
-                        "user_id": "int32",
-                        "product_id": "int32",
-                    }
-                    for col, dtype in numeric_cols.items():
-                        if col in df.columns:
-                            df[col] = (
-                                pd.to_numeric(df[col], errors="coerce")
-                                .fillna(0)
-                                .astype(dtype)
-                            )
-
-                    categorical_cols = [
-                        "brand",
-                        "category_code_level1",
-                        "category_code_level2",
-                    ]
-                    for col in categorical_cols:
-                        if col in df.columns:
-                            mapping = mappings.get(col, {})
-                            df[col] = df[col].map(mapping).fillna(-1).astype("int32")
+                    names = model.feature_names or LEGACY_FEATURES
+                    df, complete = prepare_features(features, names, mappings)
 
                     logger.debug(f"DataFrame dtypes after conversion: {df.dtypes}")
 
@@ -144,6 +153,7 @@ class PredictionService:
                     "predictions": predictions.tolist(),
                     "success": True,
                     "model_version": version,
+                    "features_complete": complete,
                 }
 
         except Exception as e:

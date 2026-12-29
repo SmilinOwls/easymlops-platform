@@ -58,6 +58,8 @@ Airflow sử dụng KubernetesExecutor để chạy DAG `data_pipeline`, xử l�
 
 Spark Streaming đọc validated events từ Kafka, tính feature và ghi vào PostgreSQL (`feature_store.streaming_features`) và Redis. Feast quản lý offline/online feature store. Khi khởi động, job ingest materialize lại toàn bộ lịch sử từ PostgreSQL sang Redis, sau đó chạy incremental mỗi giờ.
 
+Feature hành vi trong phiên (số sự kiện, đã thêm giỏ chưa, thời gian từ đầu phiên...) được định nghĩa một lần trong [`session_features.sql`](src/feature_stores/sql/session_features.sql). `feast-ingest` và materialize cùng đọc view này để ghi Redis.
+
 ![Airflow DAGs](docs/images/airflow-dags.png)
 
 ![Data pipeline DAG](docs/images/data-pipeline-dag.png)

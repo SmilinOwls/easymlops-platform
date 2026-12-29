@@ -26,6 +26,13 @@ from pyspark.sql import DataFrame
         Field(name="event_weekday", dtype=Float32),
         Field(name="is_purchased", dtype=Int64),
         Field(name="user_session", dtype=String),
+        # Hành vi trong phiên, định nghĩa ở sql/session_features.sql
+        Field(name="session_events", dtype=Int64),
+        Field(name="session_products", dtype=Int64),
+        Field(name="session_carts", dtype=Int64),
+        Field(name="session_seconds", dtype=Int64),
+        Field(name="product_events", dtype=Int64),
+        Field(name="product_in_cart", dtype=Int64),
     ],
     timestamp_field="event_timestamp",
     online=True,

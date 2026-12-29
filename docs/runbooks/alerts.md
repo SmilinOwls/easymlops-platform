@@ -181,6 +181,15 @@ kubectl -n feast logs deploy/feast-ingest --tail=50
 
 - `dbsize` bằng 0 hoặc rất nhỏ: Redis đã restart. Chạy `kubectl -n feast rollout restart deploy/feast-ingest` để nạp lại từ PostgreSQL.
 - `feast-ingest` khởi động lại liên tục: đọc lỗi trong log, thường do PostgreSQL. Dữ liệu không mất nếu sửa trong thời gian lưu của topic (24 giờ).
+- Log có `Waiting for feast apply`: Job `feast-apply` của phiên bản này chưa chạy xong. Kiểm tra `kubectl -n feast logs job/feast-apply`.
+- Bắt đầu sau khi đổi định nghĩa feature: Feast không ghi đè dòng có cùng thời gian sự kiện, nên cặp cũ trong Redis thiếu feature mới. Restart Redis rồi restart `feast-ingest`:
+
+```bash
+kubectl -n feast rollout restart deploy/redis
+kubectl -n feast rollout status deploy/redis
+kubectl -n feast rollout restart deploy/feast-ingest
+```
+
 - Redis có dữ liệu: request hỏi cặp user/product chưa từng có sự kiện. Đây không phải lỗi hệ thống.
 
 ## ServingHighLatency

@@ -34,15 +34,6 @@ class APIIngress:
     ):
         self._feature_service = feature_service
         self._prediction_service = prediction_service
-        self._FEATURE_COLUMNS = [
-            "brand",
-            "price",
-            "event_weekday",
-            "category_code_level1",
-            "category_code_level2",
-            "activity_count",
-        ]
-
         # Prometheus: ray_serving_predictions_total. API vẫn trả lời khi thiếu feature (user/product mới),
         # nên tỷ lệ thiếu là dấu hiệu duy nhất cho thấy online store trống.
         self._predictions = serve_metrics.Counter(
@@ -116,29 +107,14 @@ class APIIngress:
 
                     features.append(feature_dict)
 
-                # Filter features
-                features = [
-                    {
-                        key: feature[key]
-                        for key in self._FEATURE_COLUMNS
-                        if key in feature
-                    }
-                    for feature in features
-                ]
-
-                complete = [
-                    all(feature.get(key) is not None for key in self._FEATURE_COLUMNS)
-                    for feature in features
-                ]
-
                 # Get predictions with propagated context
                 result = await self._prediction_service.remote(features)
                 if not result["success"]:
                     # Chi tiết nằm trong log của PredictionService
                     raise HTTPException(status_code=500, detail="Prediction failed")
 
-                result["features_complete"] = complete
-                for ok in complete:
+                # Model quyết định cần feature nào, nên PredictionService cũng là nơi xét đủ hay thiếu
+                for ok in result["features_complete"]:
                     self._predictions.inc(tags={"features": "complete" if ok else "missing"})
 
                 # Load to json

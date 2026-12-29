@@ -114,6 +114,8 @@ class Sources(unittest.TestCase):
 
 # ---------- PredictionService: reload + DMatrix, chạy với phụ thuộc giả ----------
 class FakeModel:
+    feature_names = None  # model cũ không lưu tên cột
+
     def __init__(self, version):
         self.version = version
 
@@ -251,6 +253,21 @@ class Prediction(unittest.TestCase):
         self.assertEqual(out["model_version"], "1")
         self.assertEqual(out["predictions"], [1.0])
         self.assertEqual(Env.dmatrix_calls[-1], {})
+        self.assertEqual(out["features_complete"], [True])
+
+    def test_model_decides_columns_order_and_completeness(self):
+        ps, _ = load_prediction_module(self)
+        rows = [{"product_in_cart": 1, "brand": "apple", "extra": 9}, {"brand": "lạ"}]
+        df, complete = ps.prepare_features(rows, ["brand", "product_in_cart"], {"brand": {"apple": 4}})
+        self.assertEqual(list(df.columns), ["brand", "product_in_cart"])
+        self.assertEqual(df.values.tolist(), [[4, 1], [-1, 0]])
+        self.assertEqual(complete, [True, False])
+
+    def test_weekday_is_encoded_like_in_training(self):
+        ps, _ = load_prediction_module(self)
+        for value in (2, 2.0):
+            df, _ = ps.prepare_features([{"event_weekday": value}], ["event_weekday"], {"event_weekday": {"2": 0}})
+            self.assertEqual(df["event_weekday"].tolist(), [0])
 
     def test_prediction_error_is_reported_not_raised(self):
         svc, _ = self.make()
@@ -334,13 +351,12 @@ class Api(unittest.TestCase):
         self.assertEqual(self.api._predictions.seen, [])
 
     def test_missing_features_are_reported(self):
-        ok = {"success": True, "predictions": [0.1]}
-        out = json.loads(asyncio.run(self.call(self.FULL, ok)))   # giá trị 0 không phải là thiếu
-        self.assertEqual((out["features_complete"], self.api._predictions.seen), ([True], ["complete"]))
-        out = json.loads(asyncio.run(self.call({**self.FULL, "price": [None]}, ok)))
+        result = {"success": True, "predictions": [0.1], "features_complete": [False]}
+        out = json.loads(asyncio.run(self.call({}, result)))
         self.assertEqual((out["features_complete"], self.api._predictions.seen), ([False], ["missing"]))
-        out = json.loads(asyncio.run(self.call({}, ok)))
-        self.assertEqual(out["features_complete"], [False])
+        result["features_complete"] = [True]
+        out = json.loads(asyncio.run(self.call(self.FULL, result)))
+        self.assertEqual((out["features_complete"], self.api._predictions.seen), ([True], ["complete"]))
 
 
 if __name__ == "__main__":

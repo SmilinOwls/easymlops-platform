@@ -9,6 +9,7 @@ import os
 from loguru import logger
 
 TABLE_NAME = "streaming_features"
+VIEW_NAME = "session_features"
 
 FEATURE_NAMES = [
     "price",
@@ -40,22 +41,31 @@ SOURCE_COLUMNS = {
 }
 
 
-def source_column_statements(schema: str, table: str = TABLE_NAME) -> list:
+def _view_sql(schema: str) -> str:
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sql", f"{VIEW_NAME}.sql")
+    with open(path, encoding="utf-8") as f:
+        return f.read().replace("{schema}", schema)
+
+
+def schema_statements(schema: str, table: str = TABLE_NAME) -> list:
     """Idempotent. Dòng cũ có giá trị NULL nên không vướng unique index."""
-    columns = ", ".join(f"ADD COLUMN IF NOT EXISTS {n} {t}" for n, t in SOURCE_COLUMNS.items())
+    added = {**SOURCE_COLUMNS, "event_type": "TEXT"}
+    columns = ", ".join(f"ADD COLUMN IF NOT EXISTS {n} {t}" for n, t in added.items())
     return [
+        # feast-apply và feast-ingest khởi động cùng lúc: DDL song song có thể lỗi
+        "SELECT pg_advisory_xact_lock(hashtext('feature_store_schema'))",
         f"ALTER TABLE {schema}.{table} {columns}",
         f"CREATE UNIQUE INDEX IF NOT EXISTS uq_{table}_source "
         f"ON {schema}.{table} ({', '.join(SOURCE_COLUMNS)})",
+        f"CREATE INDEX IF NOT EXISTS ix_{table}_session ON {schema}.{table} (user_session)",
+        f"CREATE OR REPLACE VIEW {schema}.{VIEW_NAME} AS {_view_sql(schema)}",
     ]
 
 
-def ensure_source_columns(engine, schema: str) -> None:
-    from sqlalchemy import text
-
+def ensure_schema(engine, schema: str) -> None:
     with engine.begin() as conn:
-        for statement in source_column_statements(schema):
-            conn.execute(text(statement))
+        for statement in schema_statements(schema):
+            conn.exec_driver_sql(statement)
 
 
 def starting_position(engine, schema: str, table: str = TABLE_NAME) -> dict:
@@ -82,6 +92,16 @@ def starting_position(engine, schema: str, table: str = TABLE_NAME) -> dict:
     return {"startingOffsets": "latest" if has_rows else "earliest"}
 
 
+def read_session_features(engine, schema: str, sessions: list):
+    """Feature của mọi sự kiện thuộc các phiên này, theo đúng view mà training dùng."""
+    import pandas as pd
+    from sqlalchemy import text
+
+    query = text(f"SELECT * FROM {schema}.{VIEW_NAME} WHERE user_session = ANY(:sessions)")
+    with engine.connect() as conn:
+        return pd.read_sql(query, conn, params={"sessions": sessions})
+
+
 def ensure_feature_tables(writer) -> None:
     """Tạo bảng nếu chưa có. Lỗi được ném lên (writer.create_table_from_features trả False khi lỗi)."""
     try:
@@ -94,7 +114,7 @@ def ensure_feature_tables(writer) -> None:
         )
         if ok is False:
             raise RuntimeError(f"Không tạo được bảng {TABLE_NAME}")
-        ensure_source_columns(writer.engine, writer.db_schema)
+        ensure_schema(writer.engine, writer.db_schema)
         logger.info("Successfully initialized feature tables in PostgreSQL")
     except Exception as e:
         logger.error(f"Failed to initialize feature tables: {str(e)}")
