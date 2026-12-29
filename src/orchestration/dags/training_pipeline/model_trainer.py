@@ -13,9 +13,13 @@ def train_final_model(data: dict, best_params: dict) -> dict:
     import pandas as pd
     import pyarrow.fs
     from airflow.exceptions import AirflowException
+    from include.common.model_data import encode, promotion_decision, score
     from include.config.tune_config import (
         check_cluster_capacity,
+        FEATURE_COLUMNS,
         get_filesystem,
+        LABEL_COLUMN,
+        LABEL_MINUTES,
         MODEL_ALIAS,
         MODEL_NAME,
         MODEL_PROMOTION,
@@ -59,8 +63,8 @@ def train_final_model(data: dict, best_params: dict) -> dict:
 
         model_params = {**XGBOOST_PARAMS, **tuning_params}
 
-        df = pd.DataFrame(data["data"])
-        dataset = ray.data.from_pandas(df)
+        dataset = ray.data.from_pandas(pd.DataFrame(data["train"]))
+        valid = pd.DataFrame(data["valid"])
 
         fs = get_filesystem()
 
@@ -80,7 +84,8 @@ def train_final_model(data: dict, best_params: dict) -> dict:
                 )
             ],
             checkpoint_config=CheckpointConfig(
-                checkpoint_frequency=1,
+                checkpoint_frequency=0,  # chỉ lưu vòng cuối: mỗi checkpoint là một lần ghi object storage
+                checkpoint_at_end=True,
                 num_to_keep=1,
             ),
             failure_config=ray.train.FailureConfig(max_failures=3),
@@ -94,7 +99,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
                 resources_per_worker=TRAINING_CONFIG["resources_per_worker"],
                 trainer_resources={"CPU": TRAINING_CONFIG["trainer_cpus"]},
             ),
-            label_column="is_purchased",
+            label_column=LABEL_COLUMN,
             num_boost_round=TRAINING_CONFIG["num_boost_round"],
             params=model_params,
             datasets={"train": dataset},
@@ -130,46 +135,69 @@ def train_final_model(data: dict, best_params: dict) -> dict:
             raise
 
         # category mappings phải được log trước khi kết thúc run
-        mappings_path = None
-        if "category_mappings" in data:
-            mappings_path = "category_mappings.json"
-            mlflow.log_dict(data["category_mappings"], mappings_path)
+        mappings_path = "category_mappings.json"
+        mlflow.log_dict(data["category_mappings"], mappings_path)
 
-        metrics = {
-            "train_rmse": result.metrics.get("train-rmse", float("inf")),
-            "train_logloss": result.metrics.get("train-logloss", float("inf")),
-            "train_error": result.metrics.get("train-error", float("inf")),
-            "train_auc": result.metrics.get("train-auc", 0.0),
-            "train_mae": result.metrics.get("train-mae", float("inf")),
-            "mlflow_run_id": mlflow_run_id,
-        }
-
-        # Gắn tag + (có điều kiện) alias. Không dùng transition_model_version_stage (deprecated).
         client = MlflowClient(tracking_uri=TUNE_CONFIG["mlflow_tracking_uri"])
         client.update_model_version(
             name=MODEL_NAME, version=version,
-            description="XGBoost model for purchase prediction",
-        )
-        client.set_model_version_tag(
-            MODEL_NAME, version, "training_date", datetime.now().strftime("%Y-%m-%d")
-        )
-        client.set_model_version_tag(
-            MODEL_NAME, version, "metrics",
-            json.dumps({"rmse": metrics["train_rmse"], "auc": metrics["train_auc"]}),
+            description=f"XGBoost: xác suất user mua sản phẩm trong {LABEL_MINUTES} phút tới",
         )
 
-        gate_value = result.metrics.get(MODEL_PROMOTION["metric"])
-        promoted = gate_value is not None and gate_value >= MODEL_PROMOTION["min_value"]
+        label = valid[LABEL_COLUMN]
+        candidate = score(
+            trained_model, encode(valid, FEATURE_COLUMNS, data["category_mappings"]), label
+        )
+
+        def score_champion():
+            """Chấm model đang giữ alias trên cùng tập validation. None nếu không so sánh được."""
+            current = client.get_registered_model(MODEL_NAME).aliases.get(MODEL_ALIAS)
+            if current is None:
+                return None
+            champion = mlflow.xgboost.load_model(f"models:/{MODEL_NAME}/{current}")
+            names = champion.feature_names
+            if not names or not set(names) <= set(valid.columns):
+                logger.warning(f"Version {current} dùng feature không còn tồn tại: {names}")
+                return None
+            run_id = client.get_model_version(MODEL_NAME, current).run_id
+            mappings = mlflow.artifacts.load_dict(f"runs:/{run_id}/category_mappings.json")
+            return {**score(champion, encode(valid, names, mappings), label), "version": current}
+
+        try:
+            champion = score_champion()
+            promoted, reason = promotion_decision(
+                candidate, champion, int(label.sum()), MODEL_PROMOTION
+            )
+        except Exception as e:
+            # Không biết model đang chạy tốt đến đâu thì không thay nó
+            champion, promoted = None, False
+            reason = f"không chấm được model đang chạy: {type(e).__name__}: {e}"[:500]
+
+        metrics = {
+            "valid_auc": candidate["auc"],
+            "valid_aucpr": candidate["aucpr"],
+            "valid_base_rate": float(label.mean()),
+            "valid_positives": int(label.sum()),
+            "train_auc": result.metrics["train-auc"],
+            "train_aucpr": result.metrics["train-aucpr"],
+        }
+        if champion:
+            metrics["champion_valid_auc"] = champion["auc"]
+            metrics["champion_valid_aucpr"] = champion["aucpr"]
+        mlflow.log_metrics(metrics)
+        metrics["mlflow_run_id"] = mlflow_run_id
+
+        # Không dùng transition_model_version_stage (deprecated)
+        for key, value in {
+            "training_date": datetime.now().strftime("%Y-%m-%d"),
+            "metrics": json.dumps({"auc": candidate["auc"], "aucpr": candidate["aucpr"]}),
+            "promotion": "promoted" if promoted else "rejected",
+            "promotion_reason": reason,
+        }.items():
+            client.set_model_version_tag(MODEL_NAME, version, key, value)
         if promoted:
             client.set_registered_model_alias(MODEL_NAME, MODEL_ALIAS, version)
-            client.set_model_version_tag(MODEL_NAME, version, "promotion", "promoted")
-            logger.info(f"Version {version} -> alias '{MODEL_ALIAS}'")
-        else:
-            client.set_model_version_tag(MODEL_NAME, version, "promotion", "rejected")
-            logger.warning(
-                f"Version {version} KHÔNG được promote: {MODEL_PROMOTION['metric']}="
-                f"{gate_value} < {MODEL_PROMOTION['min_value']}"
-            )
+        logger.info(f"Version {version} {'promoted' if promoted else 'rejected'}: {reason}")
 
         try:
             mlflow.end_run()
@@ -182,6 +210,7 @@ def train_final_model(data: dict, best_params: dict) -> dict:
             "best_params": best_params or {"best_config": model_params},
             "model_version": version,
             "promoted": promoted,
+            "promotion_reason": reason,
             "mlflow_model_uri": f"models:/{MODEL_NAME}@{MODEL_ALIAS}" if promoted else None,
             "category_mappings_path": mappings_path,
         }

@@ -70,7 +70,11 @@ Feature hành vi trong phiên (số sự kiện, đã thêm giỏ chưa, thời 
 
 ### 3. Training và model registry
 
-DAG `training_pipeline` lấy dữ liệu từ offline store và gửi job tới Ray để tuning và training XGBoost. Model được đăng ký vào MLflow; alias `current` được cập nhật nếu metric đạt ngưỡng cấu hình (mặc định `train-auc` >= 0.5, tính trên tập train).
+DAG `training_pipeline` lấy dữ liệu từ offline store và gửi job tới Ray để tuning và training XGBoost.
+
+- **Dự đoán:** xác suất user mua sản phẩm này trong 30 phút tới. Mỗi dòng huấn luyện là hành vi của phiên tính đến một sự kiện.
+- **Đánh giá:** train trên phần dữ liệu cũ, chấm trên 20% mới nhất, cách nhau 30 phút để nhãn không lọt sang tập validation.
+- **Đưa vào dùng:** model được đăng ký vào MLflow. Alias `current` chỉ chuyển khi validation có ít nhất 50 mẫu dương, AUC từ 0,6 và PR-AUC cao hơn model đang chạy trên cùng tập đó. Lý do nằm trong tag `promotion_reason` của version.
 
 ![Training pipeline](docs/images/training-pipeline-dag.png)
 
@@ -234,9 +238,9 @@ Xử lý alert, rollback và khôi phục dữ liệu: xem [runbook](docs/runboo
 - Khi API lỗi, kiểm tra RayService, endpoints, Feast và alias model trong MLflow. Khi metric không cập nhật, kiểm tra Prometheus targets, PodMonitor và NetworkPolicy.
 - TTL của feature view được đặt 3650 ngày để giữ dữ liệu mẫu năm 2019; môi trường thật cần TTL ngắn hơn. Offline store có dữ liệu không đồng nghĩa Redis đã được materialize.
 - Ở profile student, Flink chạy stateless và không bật checkpoint; batch đang đệm trước khi ghi ADLS có thể mất nếu job lỗi.
-- Nhãn huấn luyện hiện dựa trên event_type của từng dòng, chưa phản ánh chính xác việc mua hàng sau khi thêm vào giỏ. Không dùng metric hiện tại để khẳng định chất lượng dự đoán nghiệp vụ.
-- Metric dùng để gán alias `current` được tính trên tập train, chưa có validation split.
-- Data pipeline sử dụng pandas/XCom, phù hợp với dữ liệu mẫu hơn là khối lượng lớn. Profile student giới hạn 50.000 bản ghi mỗi lần chạy `data_pipeline` và 20.000 dòng cho training. Chưa có benchmark throughput, latency hoặc SLA được công bố.
+- Model được đánh giá trên dữ liệu mẫu của một ngày với vài trăm mẫu dương, một lần chia theo thời gian. Không dùng metric này để khẳng định chất lượng dự đoán nghiệp vụ.
+- Tham số được chọn trên chính tập validation dùng để so sánh với model đang chạy, nên metric của model mới hơi lạc quan.
+- Data pipeline sử dụng pandas/XCom, phù hợp với dữ liệu mẫu hơn là khối lượng lớn. Profile student giới hạn 50.000 bản ghi mỗi lần chạy `data_pipeline` và 60.000 dòng cho training. Chưa có benchmark throughput, latency hoặc SLA được công bố.
 - BasicAuth không thay thế SSO/RBAC; các client Kafka nội bộ dùng listener 9092 không có TLS/xác thực, PostgreSQL role còn rộng. Profile student không phải cấu hình production-ready.
 - Docker Compose và Makefile cũ được giữ để tham khảo, không phản ánh đầy đủ kiến trúc AKS. Repository không có `src/orchestration/docker-compose.orchestration.yaml`, nên các target `*-orchestration` trong Makefile sẽ lỗi và `clean` dừng giữa chừng.
 

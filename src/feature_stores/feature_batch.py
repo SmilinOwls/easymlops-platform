@@ -27,4 +27,8 @@ def write_features(events: pd.DataFrame, write_offline, read_features, write_onl
     write_offline(events)
     features = read_features(events["user_session"].unique().tolist())
     touched = events[ENTITY_KEYS].drop_duplicates()
-    write_online(latest_per_entity(features.merge(touched, on=ENTITY_KEYS)))
+    latest = latest_per_entity(features.merge(touched, on=ENTITY_KEYS))
+    # Batch đọc lại sau restart có thể chỉ gồm dòng cũ không có event_type, view bỏ qua các dòng đó.
+    # Feast báo IndexError khi ghi bảng rỗng.
+    if not latest.empty:
+        write_online(latest)

@@ -43,7 +43,7 @@ env:
   # --- Giai đoạn 5: huấn luyện qua Ray ---
   - { name: RAY_RUNTIME_PIP, value: "false" }      # image Ray đã cài sẵn thư viện
   - { name: RAY_TASK_NUM_CPUS, value: "1" }        # job Airflow gửi lên Ray xin 1 CPU
-  - { name: AIRFLOW_VAR_TRAINING_ROW_LIMIT, value: "20000" }   # dữ liệu đi qua XCom/tham số job: giữ nhỏ
+  - { name: AIRFLOW_VAR_TRAINING_ROW_LIMIT, value: "60000" }   # dữ liệu đi qua XCom/tham số job: khoảng 2 MB
   - { name: MLFLOW_TRACKING_URI, value: "http://mlflow.mlflow.svc:5000" }
   - name: AIRFLOW_CONN_RAY_CONN
     value: '{"conn_type": "ray", "host": "ray-head-svc.ray.svc", "port": 8265, "extra": {"address": "http://ray-head-svc.ray.svc:8265"}}'
