@@ -213,7 +213,7 @@ kubectl -n serving get rayservice
 
 Dữ liệu mẫu `src/producer/data/sample.parquet` (1 triệu sự kiện ngày 01/10/2019) có sẵn trong repository và được đóng gói vào producer image. Mặc định Job gửi 100.000 bản ghi với tốc độ 20 sự kiện/giây (khoảng 1,4 giờ), trong đó khoảng 10% cố ý lỗi để kiểm thử nhánh invalid; có thể điều chỉnh trong `gitops/jobs/producer/kustomization.yaml`.
 
-Flink và Spark đọc Kafka từ offset `latest`, vì vậy cả hai phải đang chạy trước khi khởi động producer. Kiểm tra image tag/config rồi chạy:
+Flink đọc Kafka từ offset `latest`, vì vậy job Flink phải đang chạy trước khi khởi động producer. `feast-ingest` đọc tiếp từ vị trí đã ghi trong PostgreSQL. Kiểm tra image tag/config rồi chạy:
 
 ```bash
 kubectl -n producer delete job producer --ignore-not-found
