@@ -12,9 +12,12 @@ def tune_hyperparameters(data: dict) -> dict:
     import pandas as pd
     import pyarrow.fs
     from airflow.exceptions import AirflowException
+    from include.common.model_data import encode
     from include.config.tune_config import (
         check_cluster_capacity,
+        FEATURE_COLUMNS,
         get_filesystem,
+        LABEL_COLUMN,
         TRAINING_CONFIG,
         TUNE_CONFIG,
         TUNE_SEARCH_SPACE,
@@ -42,11 +45,13 @@ def tune_hyperparameters(data: dict) -> dict:
             mlflow.create_experiment(experiment_name)
             experiment = mlflow.get_experiment_by_name(experiment_name)
 
-        # Convert data to DataFrame
-        df = pd.DataFrame(data["data"])
-
-        # Convert data to Ray dataset
-        dataset = ray.data.from_pandas(df)
+        valid = pd.DataFrame(data["valid"])
+        encoded = encode(valid, FEATURE_COLUMNS, data["category_mappings"])
+        encoded[LABEL_COLUMN] = valid[LABEL_COLUMN]
+        datasets = {
+            "train": ray.data.from_pandas(pd.DataFrame(data["train"])),
+            "valid": ray.data.from_pandas(encoded),
+        }
 
         def train_xgboost(config):
             # Merge base XGBoost params with tuning config
@@ -61,35 +66,33 @@ def tune_hyperparameters(data: dict) -> dict:
                     resources_per_worker=TRAINING_CONFIG["resources_per_worker"],
                     trainer_resources={"CPU": TRAINING_CONFIG["trainer_cpus"]},
                 ),
-                label_column="is_purchased",
+                label_column=LABEL_COLUMN,
                 num_boost_round=TRAINING_CONFIG["num_boost_round"],
                 params=training_params,  # Use merged params
-                datasets={"train": dataset},
+                datasets=datasets,
             )
 
             # Train model with current config
             results = trainer.fit()
 
-            # Report metrics using train.report with rmse metric
+            # Chọn tham số theo dữ liệu mới hơn tập train. Thiếu metric thì để lỗi, không thay bằng số giả.
             train.report(
                 {
-                    "train_logloss": results.metrics.get("train-logloss", float("inf")),
-                    "train_error": results.metrics.get("train-error", float("inf")),
-                    "train_rmse": results.metrics.get("train-rmse", float("inf")),
-                    "train_mae": results.metrics.get("train-mae", float("inf")),
-                    "train_auc": results.metrics.get("train-auc", 0.0),
+                    "valid_aucpr": results.metrics["valid-aucpr"],
+                    "valid_auc": results.metrics["valid-auc"],
+                    "train_aucpr": results.metrics["train-aucpr"],
                 }
             )
 
         # Configure tuning
         search_alg = OptunaSearch(
-            metric="train_rmse",
-            mode="min",
+            metric="valid_aucpr",
+            mode="max",
         )
 
         scheduler = ASHAScheduler(
-            metric="train_rmse",
-            mode="min",
+            metric="valid_aucpr",
+            mode="max",
             max_t=TUNE_CONFIG["max_epochs"],
             grace_period=TUNE_CONFIG["grace_period"],
         )
@@ -109,7 +112,8 @@ def tune_hyperparameters(data: dict) -> dict:
                 )
             ],
             checkpoint_config=CheckpointConfig(
-                checkpoint_frequency=1,
+                checkpoint_frequency=0,  # chỉ lưu vòng cuối: mỗi checkpoint là một lần ghi object storage
+                checkpoint_at_end=True,
                 num_to_keep=1,
             ),
             failure_config=ray.train.FailureConfig(max_failures=3),
@@ -137,7 +141,7 @@ def tune_hyperparameters(data: dict) -> dict:
         )
 
         # Get best trial
-        best_trial = tuner.get_best_trial("train_rmse", "min")
+        best_trial = tuner.get_best_trial("valid_aucpr", "max")
 
         return {
             "best_config": best_trial.config,

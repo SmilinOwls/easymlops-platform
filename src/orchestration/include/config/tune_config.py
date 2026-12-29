@@ -89,11 +89,11 @@ def get_filesystem():
 # Training Configuration (mặc định giữ nguyên giá trị demo; production đặt qua env)
 TRAINING_CONFIG = {
     "model_path": "model-checkpoints/final-model/xgb_model",
-    "test_size": 0.3,
+    "valid_fraction": 0.2,  # phần mới nhất theo thời gian
     "num_workers": _int("TRAIN_NUM_WORKERS", 3),
     "resources_per_worker": {"CPU": _int("TRAIN_CPUS_PER_WORKER", 2)},
     "use_gpu": False,
-    "num_boost_round": _int("TRAIN_NUM_BOOST_ROUND", 1),
+    "num_boost_round": _int("TRAIN_NUM_BOOST_ROUND", 100),
     # CPU dành cho actor điều phối của Ray Train. Mặc định Ray giữ 1 CPU; đặt 0 để dành chỗ cho worker.
     "trainer_cpus": _float("TRAIN_TRAINER_CPUS", 0),
 }
@@ -101,31 +101,40 @@ TRAINING_CONFIG = {
 # XGBoost Parameters
 XGBOOST_PARAMS = {
     "objective": "binary:logistic",
-    "eval_metric": ["logloss", "error", "rmse", "mae", "auc"],
+    "eval_metric": ["logloss", "auc", "aucpr"],
     "tree_method": "hist",
-    "max_depth": _int("XGB_MAX_DEPTH", 1),
-    "eta": 0.3,
+    "max_depth": _int("XGB_MAX_DEPTH", 4),
+    "learning_rate": 0.1,
     "subsample": 0.8,
     "colsample_bytree": 0.8,
 }
 
-# Feature Configuration
+# Feature Configuration. Định nghĩa của từng feature: src/feature_stores/sql/session_features.sql
 FEATURE_COLUMNS = [
     "brand",
     "price",
-    "event_weekday",
     "category_code_level1",
     "category_code_level2",
-    "activity_count",
-    "is_purchased",
+    "session_events",
+    "session_products",
+    "session_carts",
+    "session_seconds",
+    "product_events",
+    "product_in_cart",
 ]
 
 CATEGORICAL_COLUMNS = [
     "brand",
-    "event_weekday",
     "category_code_level1",
     "category_code_level2",
 ]
+
+# Chỉ để chấm điểm model cũ (tới v4) trên cùng tập validation. Bỏ khi model cũ không còn được dùng.
+LEGACY_COLUMNS = ["event_weekday", "activity_count"]
+
+# Nhãn: user có mua sản phẩm này trong LABEL_MINUTES phút sau sự kiện không
+LABEL_COLUMN = "will_purchase"
+LABEL_MINUTES = 30
 
 # DAG Configuration
 DEFAULT_ARGS = {
@@ -158,8 +167,8 @@ TUNE_CONFIG = {
 
 # Tune Search Space
 TUNE_SEARCH_SPACE = {
-    "max_depth": tune.randint(3, 5),
-    "learning_rate": tune.loguniform(1e-4, 1e-1),
+    "max_depth": tune.randint(3, 6),
+    "learning_rate": tune.loguniform(0.03, 0.3),
     "min_child_weight": tune.choice([1, 2, 3, 4, 5]),
     "subsample": tune.uniform(0.5, 1.0),
     "colsample_bytree": tune.uniform(0.5, 1.0),
@@ -168,11 +177,11 @@ TUNE_SEARCH_SPACE = {
 
 # Model Configuration
 MODEL_NAME = "purchase_prediction_model"
-# Chỉ gán alias "current" khi metric đạt ngưỡng; ngược lại version vẫn được đăng ký nhưng không được serve.
-# Lưu ý: metric hiện là metric trên tập train (chưa có validation split) nên ngưỡng chỉ là chốt chặn thô.
+# Chỉ gán alias "current" khi đạt cả ba điều kiện trên tập validation: đủ mẫu dương, AUC tối thiểu, và
+# PR-AUC cao hơn model đang chạy. Không đạt thì version vẫn được đăng ký nhưng không được serve.
 MODEL_PROMOTION = {
-    "metric": os.getenv("PROMOTION_METRIC", "train-auc"),
-    "min_value": _float("PROMOTION_MIN_VALUE", 0.5),
+    "min_auc": _float("PROMOTION_MIN_AUC", 0.6),
+    "min_valid_positives": _int("PROMOTION_MIN_VALID_POSITIVES", 50),
 }
 MODEL_ALIAS = "current"
 

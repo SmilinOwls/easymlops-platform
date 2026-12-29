@@ -16,11 +16,11 @@ configMapGenerator:
       - ADLS_ACCOUNT=easymlopsstudent8v9tw
       - TRAIN_NUM_WORKERS=1
       - TRAIN_CPUS_PER_WORKER=1
-      - TRAIN_NUM_BOOST_ROUND=5
-      - TUNE_NUM_TRIALS=2
+      - TRAIN_NUM_BOOST_ROUND=100
+      - TUNE_NUM_TRIALS=5
       - TUNE_MAX_CONCURRENT=1         # cluster 2 CPU: chạy tuần tự từng trial
       - TUNE_MAX_EPOCHS=1
-      - XGB_MAX_DEPTH=3
+      - XGB_MAX_DEPTH=4
 patches:
   - target: { kind: ServiceAccount, name: ray }
     patch: |-

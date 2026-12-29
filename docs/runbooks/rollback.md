@@ -65,7 +65,7 @@ kubectl -n serving exec $(kubectl -n serving get pod -l ray.io/node-type=head -o
 
 `reload check failed` nghĩa là không nạp được version mới và serving vẫn giữ version cũ: kiểm tra MLflow.
 
-`training_pipeline` chạy hằng tuần sẽ gán lại alias nếu model mới đạt ngưỡng. Tạm dừng DAG khi đang điều tra:
+`training_pipeline` chạy hằng tuần sẽ gán lại alias nếu model mới tốt hơn model đang giữ alias. Lý do nằm trong tag `promotion_reason`. Tạm dừng DAG khi đang điều tra:
 
 ```bash
 kubectl -n airflow exec deploy/airflow-scheduler -c scheduler -- airflow dags pause training_pipeline
