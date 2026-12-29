@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from feast import FeatureStore
 from pydantic import BaseModel
 
+FEATURE_VIEW = "streaming_features"
 store = FeatureStore(repo_path=os.getenv("FEAST_REPO_PATH", "."))
 
 app = FastAPI()
@@ -25,16 +26,10 @@ class FeatureRequest(BaseModel):
 
 @app.post("/features")
 async def get_features(request: FeatureRequest):
+    # Đọc danh sách từ registry: API lên trước khi `feast apply` chạy, ghi cứng tên sẽ gây lỗi 500
+    view = store.get_stream_feature_view(FEATURE_VIEW, allow_registry_cache=True)
     result = await store.get_online_features_async(
-        features=[
-            "streaming_features:activity_count",
-            "streaming_features:event_weekday",
-            "streaming_features:is_purchased",
-            "streaming_features:brand",
-            "streaming_features:price",
-            "streaming_features:category_code_level1",
-            "streaming_features:category_code_level2",
-        ],
+        features=[f"{FEATURE_VIEW}:{f.name}" for f in view.features],
         entity_rows=[{"user_id": request.user_id, "product_id": request.product_id}],
     )
 

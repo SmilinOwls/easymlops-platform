@@ -1,2 +1,2 @@
 SELECT *
-FROM feature_store.streaming_features
+FROM feature_store.session_features

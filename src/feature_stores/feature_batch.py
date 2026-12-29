@@ -1,4 +1,4 @@
-"""Ghi một micro-batch feature: offline store nhận mọi sự kiện, online store chỉ nhận dòng mới nhất.
+"""Ghi một micro-batch: offline store nhận mọi sự kiện, online store nhận dòng mới nhất của mỗi cặp.
 
 Chỉ dùng pandas để test được mà không cần Spark.
 """
@@ -17,9 +17,14 @@ def latest_per_entity(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def write_features(df: pd.DataFrame, feature_cols: list, write_offline, write_online) -> None:
-    """Offline trước: nếu online lỗi, pod khởi động lại và materialize lại Redis từ offline store."""
-    if df.empty:
+def write_features(events: pd.DataFrame, write_offline, read_features, write_online) -> None:
+    """Offline trước, rồi đọc feature từ view (cùng định nghĩa với training) để ghi online.
+
+    Nếu online lỗi, pod khởi động lại và materialize lại Redis từ offline store.
+    """
+    if events.empty:
         return
-    write_offline(df)
-    write_online(latest_per_entity(df)[feature_cols])
+    write_offline(events)
+    features = read_features(events["user_session"].unique().tolist())
+    touched = events[ENTITY_KEYS].drop_duplicates()
+    write_online(latest_per_entity(features.merge(touched, on=ENTITY_KEYS)))

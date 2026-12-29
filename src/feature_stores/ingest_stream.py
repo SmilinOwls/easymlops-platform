@@ -15,7 +15,12 @@ from feast.infra.contrib.spark_kafka_processor import (
 )
 from loguru import logger
 from feature_batch import write_features
-from feature_tables import SOURCE_COLUMNS, ensure_feature_tables, starting_position
+from feature_tables import (
+    SOURCE_COLUMNS,
+    ensure_feature_tables,
+    read_session_features,
+    starting_position,
+)
 from offline_write_batch import PostgreSQLOfflineWriter
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql.types import (
@@ -163,6 +168,7 @@ FEATURE_COLUMNS = [
     "event_weekday",
     "activity_count",
     "is_purchased",
+    "event_type",
 ]
 
 
@@ -195,8 +201,8 @@ def build_features(events: DataFrame) -> DataFrame:
     # Drop rows with invalid timestamps
     spark_df = spark_df.filter(F.col("event_timestamp").isNotNull())
 
-    # activity_count: số cặp user/product khác nhau của phiên trong micro-batch.
-    # Đếm cặp chứ không đếm sự kiện để giữ đúng nghĩa của dữ liệu cũ và model đang chạy.
+    # activity_count và event_weekday chỉ còn dùng cho model cũ (tới v4); model mới dùng feature phiên
+    # trong sql/session_features.sql. Bỏ cả hai khi không còn cần rollback về model cũ.
     window_spec = Window.partitionBy("user_session")
     spark_df = spark_df.withColumn(
         "activity_count",
@@ -227,9 +233,8 @@ def build_features(events: DataFrame) -> DataFrame:
     )
 
     # Derived feature: is_purchased
-    spark_df = spark_df.withColumn(
-        "is_purchased",
-        F.when(F.lower(F.col("event_type")) == "purchase", 1).otherwise(0),
+    spark_df = spark_df.withColumn("event_type", F.lower("event_type")).withColumn(
+        "is_purchased", F.when(F.col("event_type") == "purchase", 1).otherwise(0)
     )
 
     # Cast columns to correct types
@@ -276,9 +281,11 @@ def process_batch(events: DataFrame, batch_id: int) -> None:
         logger.info(f"Batch {batch_id}: {len(df)} feature rows")
         write_features(
             df,
-            FEATURE_COLUMNS,
             write_offline=lambda rows: postgres_writer.write_batch(
                 df=rows, table_name="streaming_features"
+            ),
+            read_features=lambda sessions: read_session_features(
+                postgres_writer.engine, POSTGRES_SCHEMA, sessions
             ),
             write_online=lambda rows: store.write_to_online_store(
                 "streaming_features", rows
@@ -360,6 +367,28 @@ ingestion_config = SparkProcessorConfig(
 )
 
 
+def wait_for_registry(interval_seconds: int = 5) -> None:
+    """Chờ `feast apply` của đúng phiên bản này (Job PostSync, chạy sau khi pod này đã lên).
+
+    Ghi theo registry cũ sẽ thiếu feature mới, và Feast không ghi đè dòng có cùng event_timestamp nữa.
+    """
+    from features_view import streaming_features
+
+    expected = {field.name for field in streaming_features.features}
+    while True:
+        try:
+            store.refresh_registry()
+            view = store.get_stream_feature_view("streaming_features")
+            missing = expected - {field.name for field in view.features}
+            if not missing:
+                return
+            reason = f"missing features {sorted(missing)}"
+        except Exception as e:
+            reason = f"{type(e).__name__}: {e}"
+        logger.warning(f"Waiting for feast apply: {reason}")
+        time.sleep(interval_seconds)
+
+
 def _get_offline_start_date():
     """
     Return the earliest event timestamp in the Feast offline table.
@@ -374,7 +403,7 @@ def _get_offline_start_date():
         earliest = connection.execute(
             text(
                 "SELECT MIN(event_timestamp) "
-                "FROM feature_store.streaming_features"
+                "FROM feature_store.session_features"
             )
         ).scalar_one_or_none()
 
@@ -438,6 +467,8 @@ if __name__ == "__main__":
     try:
         # Initialize feature tables in PostgreSQL
         initialize_feature_tables()
+
+        wait_for_registry()
 
         # Retrieve your streaming Feature View definition from the repo
         sfv = store.get_stream_feature_view("streaming_features")

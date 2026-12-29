@@ -96,6 +96,7 @@ class Tables(unittest.TestCase):
         conn.execute.side_effect = lambda s: (
             self.statements.append(s), mock.Mock(scalar=lambda: answers[len(self.statements) - 1] if answers else None)
         )[1]
+        conn.exec_driver_sql.side_effect = self.statements.append
         engine = mock.MagicMock()
         engine.begin.return_value.__enter__.return_value = conn
         engine.connect.return_value.__enter__.return_value = conn
@@ -117,8 +118,13 @@ class Tables(unittest.TestCase):
 
     def test_source_columns_make_writes_idempotent(self):
         ft.ensure_feature_tables(self.writer())
-        alter, index = self.statements
-        self.assertEqual(alter.count("ADD COLUMN IF NOT EXISTS"), 3)
+        lock, alter, index, session_index, view = self.statements
+        self.assertIn("pg_advisory_xact_lock", lock)
+        self.assertEqual(alter.count("ADD COLUMN IF NOT EXISTS"), 4)
+        self.assertIn("(user_session)", session_index)
+        self.assertTrue(view.startswith("CREATE OR REPLACE VIEW fs.session_features AS"))
+        self.assertIn("FROM fs.streaming_features", view)
+        self.assertNotIn("{schema}", view)
         self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS", index)
         self.assertIn("(kafka_partition, kafka_offset, kafka_timestamp_ms)", index)
 
@@ -158,38 +164,67 @@ class OfflineWrite(unittest.TestCase):
 
 
 class FeatureBatch(unittest.TestCase):
-    COLS = ["user_id", "product_id", "event_timestamp", "is_purchased"]
-
     def frame(self, *rows):
-        return pd.DataFrame(rows, columns=[*self.COLS, "kafka_timestamp_ms", "kafka_offset"])
+        cols = ["user_id", "product_id", "user_session", "event_timestamp", "session_events", "kafka_timestamp_ms",
+                "kafka_offset"]
+        return pd.DataFrame(rows, columns=cols)
 
-    def write(self, df, online_error=None):
+    def write(self, events, view=None, online_error=None):
         calls = []
+
+        def read(sessions):
+            calls.append(("read", sessions))
+            return view
 
         def online(rows):
             calls.append(("online", rows))
             if online_error:
                 raise online_error
 
-        fb.write_features(df, self.COLS, lambda rows: calls.append(("offline", rows)), online)
+        fb.write_features(events, lambda rows: calls.append(("offline", rows)), read, online)
         return calls
 
-    def test_offline_gets_every_event_and_online_only_the_latest(self):
-        calls = self.write(self.frame((1, 1, "00:01", 1, 10, 5), (1, 1, "00:00", 0, 11, 6), (2, 1, "00:00", 0, 12, 7)))
-        self.assertEqual([c[0] for c in calls], ["offline", "online"])
-        self.assertEqual(len(calls[0][1]), 3)
-        self.assertEqual(sorted(calls[1][1].itertuples(index=False, name=None)), [(1, 1, "00:01", 1), (2, 1, "00:00", 0)])
+    def test_online_gets_latest_view_row_of_touched_pairs(self):
+        events = self.frame((1, 1, "s", "00:02", 0, 12, 7), (1, 1, "s", "00:01", 0, 11, 6))
+        view = self.frame((1, 1, "s", "00:01", 2, 11, 6), (1, 1, "s", "00:02", 3, 12, 7), (1, 9, "s", "00:00", 1, 10, 5))
+        calls = self.write(events, view)
+        self.assertEqual([c[0] for c in calls], ["offline", "read", "online"])
+        self.assertEqual(len(calls[0][1]), 2)
+        self.assertEqual(calls[1][1], ["s"])
+        online = calls[2][1]
+        # sản phẩm 9 không có sự kiện mới nên không ghi lại
+        self.assertEqual(online[["product_id", "session_events"]].values.tolist(), [[1, 3]])
 
     def test_same_second_uses_kafka_order(self):
-        latest = fb.latest_per_entity(self.frame((1, 1, "00:00", 1, 10, 6), (1, 1, "00:00", 0, 10, 5)))
-        self.assertEqual(latest["is_purchased"].tolist(), [1])
+        latest = fb.latest_per_entity(self.frame((1, 1, "s", "00:00", 2, 10, 6), (1, 1, "s", "00:00", 1, 10, 5)))
+        self.assertEqual(latest["session_events"].tolist(), [2])
 
     def test_empty_batch_writes_nothing(self):
         self.assertEqual(self.write(self.frame()), [])
 
     def test_online_error_is_raised_after_offline_write(self):
+        row = self.frame((1, 1, "s", "00:00", 1, 1, 1))
         with self.assertRaises(ConnectionError):
-            self.write(self.frame((1, 1, "00:00", 0, 1, 1)), online_error=ConnectionError())
+            self.write(row, row, online_error=ConnectionError())
+
+
+class SharedDefinition(unittest.TestCase):
+    def read(self, *path):
+        with open(os.path.join(FS, *path), encoding="utf-8") as f:
+            return f.read()
+
+    def test_every_feature_comes_from_the_view(self):
+        import re
+        view = self.read("sql", "session_features.sql")
+        fields = re.findall(r'Field\(name="(\w+)"', self.read("features_view.py"))
+        self.assertIn("product_in_cart", fields)
+        for name in fields:
+            with self.subTest(name):
+                self.assertRegex(view, rf"(?m)(^    |AS ){name},?$")
+        self.assertIn("feature_store.session_features", self.read("sql", "validated_events.sql"))
+
+    def test_api_does_not_hardcode_features(self):
+        self.assertIn("for f in view.features", self.read("api.py"))
 
 
 if __name__ == "__main__":

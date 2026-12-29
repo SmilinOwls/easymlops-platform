@@ -25,6 +25,7 @@ validated_events_batch = PostgreSQLSource(
     name="validated_events_batch",
     query=read_sql_file("validated_events.sql"),
     timestamp_field="event_timestamp",
+    created_timestamp_column="source_timestamp",  # xếp thứ tự các sự kiện cùng giây
 )
 
 # Stream source for real-time events from Kafka
