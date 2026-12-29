@@ -4,7 +4,7 @@ from include.config.data_pipeline_config import DataPipelineConfig
 
 
 class S3ObjectStore:
-    """MinIO/S3 (docker compose cục bộ)."""
+    """MinIO/S3 (chạy cục bộ)."""
 
     def __init__(self, conn_id: str, bucket: str):
         from airflow.providers.amazon.aws.hooks.s3 import S3Hook

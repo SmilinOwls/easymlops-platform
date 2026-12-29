@@ -242,7 +242,6 @@ Xử lý alert, rollback và khôi phục dữ liệu: xem [runbook](docs/runboo
 - Tham số được chọn trên chính tập validation dùng để so sánh với model đang chạy, nên metric của model mới hơi lạc quan.
 - Data pipeline sử dụng pandas/XCom, phù hợp với dữ liệu mẫu hơn là khối lượng lớn. Profile student giới hạn 50.000 bản ghi mỗi lần chạy `data_pipeline` và 60.000 dòng cho training. Chưa có benchmark throughput, latency hoặc SLA được công bố.
 - BasicAuth không thay thế SSO/RBAC; các client Kafka nội bộ dùng listener 9092 không có TLS/xác thực, PostgreSQL role còn rộng. Profile student không phải cấu hình production-ready.
-- Docker Compose và Makefile cũ được giữ để tham khảo, không phản ánh đầy đủ kiến trúc AKS. Repository không có `src/orchestration/docker-compose.orchestration.yaml`, nên các target `*-orchestration` trong Makefile sẽ lỗi và `clean` dừng giữa chừng.
 
 ## Kiểm thử
 
