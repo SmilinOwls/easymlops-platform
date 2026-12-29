@@ -34,6 +34,7 @@ Các lệnh dùng `bash`, chạy từ thư mục gốc repository.
 | Data lake, artifact MLflow (ADLS) | Soft delete | 14 ngày; ghi đè thì không khôi phục được |
 | Secret Key Vault | Soft delete | 30 ngày |
 | Redis (online store) | Không backup; `feast-ingest` nạp lại từ DWH khi khởi động | Chỉ có dữ liệu đã vào DWH |
+| Feature đang nạp (`feast-ingest`) | Đọc tiếp từ vị trí Kafka đã ghi trong PostgreSQL | Dừng quá 24 giờ thì mất phần quá hạn của topic |
 | Kafka | Không backup, một broker | Retention topic 1–3 ngày |
 | Flink | Không checkpoint, đọc từ `latest` | Mất sự kiện đến trong lúc job dừng |
 | Cấu hình | Git, Terraform | |

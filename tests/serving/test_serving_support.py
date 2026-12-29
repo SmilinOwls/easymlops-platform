@@ -1,5 +1,6 @@
 import asyncio
 import importlib
+import json
 import os
 import sys
 import types
@@ -257,6 +258,89 @@ class Prediction(unittest.TestCase):
         out = asyncio.run(svc([{"price": "abc"}]))
 
         self.assertIn("success", out)
+
+
+def load_main_module(tc):
+    """main.py với fastapi/ray giả: predict() là coroutine gọi trực tiếp được."""
+    c = Cleanup(tc)
+
+    class HTTPException(Exception):
+        def __init__(self, status_code, detail):
+            super().__init__(detail)
+            self.status_code, self.detail = status_code, detail
+
+    class App:
+        def get(self, path):
+            return lambda fn: fn
+        post = get
+
+    class Counter:
+        def __init__(self, name, description="", tag_keys=None):
+            description.encode("ascii")  # Ray thật ném lỗi ở đây và replica không khởi động được
+            self.seen = []
+
+        def inc(self, value=1, tags=None):
+            self.seen.append(tags["features"])
+
+    passthrough = lambda *a, **k: (lambda cls: cls)  # noqa: E731
+    serve = types.SimpleNamespace(deployment=passthrough, ingress=passthrough)
+    ray = types.ModuleType("ray")
+    ray.serve = serve
+    ray_serve = types.ModuleType("ray.serve")
+    ray_serve.metrics = types.SimpleNamespace(Counter=Counter)
+    bindable = types.SimpleNamespace(bind=lambda **k: None)
+    otel = types.ModuleType("opentelemetry")
+    otel.trace = otel.metrics = mock.MagicMock()
+    for n, m in {
+        "fastapi": types.SimpleNamespace(FastAPI=App, HTTPException=HTTPException),
+        "fastapi.responses": types.SimpleNamespace(Response=lambda content, media_type: content),
+        "pydantic": types.SimpleNamespace(BaseModel=object),
+        "ray": ray, "ray.serve": ray_serve, "opentelemetry": otel,
+        "opentelemetry.trace": types.SimpleNamespace(SpanKind=types.SimpleNamespace(SERVER=1)),
+        "telemetry": types.SimpleNamespace(setup_telemetry=lambda *a, **k: False),
+        "online_feature_service": types.SimpleNamespace(OnlineFeatureService=bindable),
+        "prediction_service": types.SimpleNamespace(PredictionService=bindable),
+    }.items():
+        c.install(n, m)
+    path = os.path.join(SERVING, "main.py")
+    with open(path) as f:
+        source = f.read().split("# Serve app cho RayService")[0]  # bỏ phần bind ở mức module
+    module = types.ModuleType("serving_main")
+    exec(compile(source, path, "exec"), module.__dict__)
+    return module, HTTPException
+
+
+class Api(unittest.TestCase):
+    def call(self, features, prediction):
+        main, self.http_error = load_main_module(self)
+
+        async def get_features(user_id, product_id):
+            return {"success": True, "features": features}
+
+        async def predict(rows):
+            return dict(prediction)
+
+        self.api = main.APIIngress(types.SimpleNamespace(remote=get_features), types.SimpleNamespace(remote=predict))
+        return self.api.predict([types.SimpleNamespace(user_id=1, product_id=2)])
+
+    FULL = {"brand": ["b"], "price": [1.0], "event_weekday": [0], "category_code_level1": ["x"],
+            "category_code_level2": ["y"], "activity_count": [0]}
+
+    def test_model_error_is_http_500_without_details(self):
+        request = self.call(self.FULL, {"success": False, "predictions": [], "error": "bí mật"})
+        with self.assertRaises(self.http_error) as e:
+            asyncio.run(request)
+        self.assertEqual((e.exception.status_code, e.exception.detail), (500, "Prediction failed"))
+        self.assertEqual(self.api._predictions.seen, [])
+
+    def test_missing_features_are_reported(self):
+        ok = {"success": True, "predictions": [0.1]}
+        out = json.loads(asyncio.run(self.call(self.FULL, ok)))   # giá trị 0 không phải là thiếu
+        self.assertEqual((out["features_complete"], self.api._predictions.seen), ([True], ["complete"]))
+        out = json.loads(asyncio.run(self.call({**self.FULL, "price": [None]}, ok)))
+        self.assertEqual((out["features_complete"], self.api._predictions.seen), ([False], ["missing"]))
+        out = json.loads(asyncio.run(self.call({}, ok)))
+        self.assertEqual(out["features_complete"], [False])
 
 
 if __name__ == "__main__":

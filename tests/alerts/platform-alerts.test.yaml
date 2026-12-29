@@ -95,6 +95,22 @@ tests:
               runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#airflowtaskpodfailed"
       - { eval_time: 370m, alertname: AirflowTaskPodFailed, exp_alerts: [] }
 
+  - name: Online store trống; thiếu ít hoặc ít traffic thì không báo
+    interval: 1m
+    input_series:
+      - { series: 'ray_serving_predictions_total{features="missing",pod="a"}', values: "0+1x30 30+9x30" }
+      - { series: 'ray_serving_predictions_total{features="complete",pod="a"}', values: "0+9x30 270+1x30" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertname="ServingFeaturesMissing"})', eval_time: 30m, exp_samples: [] }
+      - { expr: 'count(ALERTS{alertname="ServingFeaturesMissing",alertstate="firing"})', eval_time: 55m, exp_samples: [{ labels: "{}", value: 1 }] }
+
+  - name: Thiếu 100% nhưng chỉ 10 dự đoán trong 10 phút
+    interval: 1m
+    input_series:
+      - { series: 'ray_serving_predictions_total{features="missing",pod="a"}', values: "0+1x40" }
+    promql_expr_test:
+      - { expr: 'count(ALERTS{alertname="ServingFeaturesMissing"})', eval_time: 35m, exp_samples: [] }
+
   - name: Serving lỗi nhiều, chậm và không khỏe
     interval: 1m
     input_series:

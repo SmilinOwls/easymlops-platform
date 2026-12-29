@@ -100,7 +100,7 @@ curl -s http://localhost:8000/predict \
   -d '[{"user_id":530834332,"product_id":1005073,"user_session":"abc"}]'
 ```
 
-API có thể trả dự đoán ngay cả khi feature bị thiếu; response thành công không chứng minh feature store đã có dữ liệu hợp lệ.
+API vẫn trả dự đoán khi feature bị thiếu. Trường `features_complete` cho biết từng dự đoán có đủ feature hay không; alert `ServingFeaturesMissing` báo khi hơn 50% bị thiếu. Model lỗi thì API trả HTTP 500.
 
 ### 5. Monitoring
 

@@ -4,7 +4,15 @@ from typing import List, Optional
 import pandas as pd
 from loguru import logger
 from sqlalchemy import create_engine, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import sessionmaker
+
+
+def _insert_ignore_duplicates(table, conn, keys, rows):
+    """Cho DataFrame.to_sql: bỏ qua bản ghi Kafka đã ghi (unique index theo partition/offset/timestamp)."""
+    values = [dict(zip(keys, row)) for row in rows]
+    result = conn.execute(insert(table.table).values(values).on_conflict_do_nothing())
+    return result.rowcount
 
 
 class PostgreSQLOfflineWriter:
@@ -48,9 +56,11 @@ class PostgreSQLOfflineWriter:
         if_exists: str = "append",
         index: bool = False,
         chunk_size: int = 10000,
-    ) -> bool:
+    ) -> None:
         """
         Write a batch of data to PostgreSQL table.
+
+        Lỗi được ném lên: nuốt lỗi ở đây làm Spark coi batch là đã xử lý và mất dữ liệu.
         """
         try:
             # Validate table name
@@ -69,17 +79,16 @@ class PostgreSQLOfflineWriter:
                     if_exists=if_exists,
                     index=index,
                     chunksize=chunk_size,
-                    method="multi",  # Use multi-row insert for better performance
+                    method=_insert_ignore_duplicates,  # chạy lại batch không sinh bản ghi trùng
                 )
 
             logger.info(
                 f"Successfully wrote {len(df)} rows to {self.db_schema}.{table_name}"
             )
-            return True
 
         except Exception as e:
             logger.error(f"Error writing batch to PostgreSQL: {str(e)}")
-            return False
+            raise
 
     def create_table_from_features(
         self,

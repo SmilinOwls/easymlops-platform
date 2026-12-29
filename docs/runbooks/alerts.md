@@ -36,7 +36,7 @@ az postgres flexible-server start -g rg-easymlops-student -n psql-easymlops-stud
 
 - `ImagePullBackOff`: tag không còn trong ACR. Build lại bằng workflow `images` hoặc rollback.
 - `Pending`: xem [AirflowPodPending](#airflowpodpending).
-- **Redis vừa restart** thì online store trống. Nạp lại, nếu không API thiếu feature:
+- **Redis vừa restart** thì online store trống (sẽ báo [ServingFeaturesMissing](#servingfeaturesmissing) khi có traffic). Nạp lại:
 
 ```bash
 kubectl -n feast rollout restart deploy/feast-ingest
@@ -71,7 +71,7 @@ kubectl -n kafka logs tracking-dual-0 --tail=50
 - `No space left on device`: ổ 20 GiB đầy. Tăng `size` của `KafkaNodePool` qua PR; đừng xóa PVC.
 - Pod treo: `kubectl -n kafka delete pod tracking-dual-0` an toàn, dữ liệu nằm trên PVC.
 
-**Sau khi broker trở lại,** kiểm tra Flink và `feast-ingest` đã kết nối lại chưa. Cả hai đọc từ `latest` khi khởi động lại, nên sự kiện đến trong lúc dừng có thể bị bỏ qua; phát lại bằng producer nếu cần.
+**Sau khi broker trở lại,** kiểm tra Flink và `feast-ingest` đã kết nối lại chưa. `feast-ingest` đọc tiếp từ vị trí đã ghi. Flink trên student đọc từ `latest` khi khởi động lại, nên có thể bỏ qua sự kiện đến trong lúc dừng; phát lại bằng producer nếu cần.
 
 ## FlinkTaskManagerMissing
 
@@ -167,7 +167,21 @@ kubectl -n feast logs deploy/feature-retrieval --tail=50
 
 - `Failed to get features`: Feast hoặc Redis lỗi. Redis vừa restart thì restart `feast-ingest`.
 - Phần lớn là 422: client gửi sai schema, không phải lỗi hệ thống.
-- Bắt đầu sau khi có model mới: [đổi alias về version cũ](rollback.md#model-lỗi).
+- `Prediction failed`: model lỗi, chi tiết trong log. Bắt đầu sau khi có model mới: [đổi alias về version cũ](rollback.md#model-lỗi).
+
+## ServingFeaturesMissing
+
+**Ảnh hưởng:** API vẫn trả 200, nhưng hơn nửa số dự đoán dùng giá trị mặc định thay cho feature thật.
+
+```bash
+kubectl -n feast get pods
+kubectl -n feast exec deploy/redis -- sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning dbsize'
+kubectl -n feast logs deploy/feast-ingest --tail=50
+```
+
+- `dbsize` bằng 0 hoặc rất nhỏ: Redis đã restart. Chạy `kubectl -n feast rollout restart deploy/feast-ingest` để nạp lại từ PostgreSQL.
+- `feast-ingest` khởi động lại liên tục: đọc lỗi trong log, thường do PostgreSQL. Dữ liệu không mất nếu sửa trong thời gian lưu của topic (24 giờ).
+- Redis có dữ liệu: request hỏi cặp user/product chưa từng có sự kiện. Đây không phải lỗi hệ thống.
 
 ## ServingHighLatency
 
