@@ -202,6 +202,11 @@ class FeatureBatch(unittest.TestCase):
     def test_empty_batch_writes_nothing(self):
         self.assertEqual(self.write(self.frame()), [])
 
+    def test_replay_of_rows_hidden_by_the_view_skips_online(self):
+        events = self.frame((1, 1, "s", "00:00", 0, 1, 1))
+        calls = self.write(events, view=self.frame().astype({"user_id": "int64", "product_id": "int64"}))
+        self.assertEqual([c[0] for c in calls], ["offline", "read"])
+
     def test_online_error_is_raised_after_offline_write(self):
         row = self.frame((1, 1, "s", "00:00", 1, 1, 1))
         with self.assertRaises(ConnectionError):
