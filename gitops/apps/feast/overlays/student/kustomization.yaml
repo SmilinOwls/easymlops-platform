@@ -7,7 +7,7 @@ resources: [../../base]
 images:
   - name: feast-image
     newName: easymlopsstudent8v9tw.azurecr.io/easymlops/feast
-    newTag: 8c0466e319bad3f857c4ff811708703e9a5c78d8
+    newTag: 925550bfd035adb3a105da700d55fa3e0a326528
 
 generatorOptions: { disableNameSuffixHash: true }
 configMapGenerator:
