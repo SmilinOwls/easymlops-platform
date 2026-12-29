@@ -6,7 +6,6 @@ import warnings
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
-import pandas as pd
 import pyspark.sql.functions as F
 from feast import FeatureStore
 from feast.data_source import PushMode
@@ -15,9 +14,10 @@ from feast.infra.contrib.spark_kafka_processor import (
     SparkProcessorConfig,
 )
 from loguru import logger
+from feature_batch import write_features
 from feature_tables import SOURCE_COLUMNS, ensure_feature_tables, starting_position
 from offline_write_batch import PostgreSQLOfflineWriter
-from pyspark.sql import SparkSession, Window
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql.types import (
     ArrayType,
     FloatType,
@@ -151,171 +151,150 @@ def initialize_feature_tables():
     ensure_feature_tables(postgres_writer)
 
 
-def preprocess_fn(df: pd.DataFrame) -> pd.DataFrame:
+FEATURE_COLUMNS = [
+    "event_timestamp",
+    "user_id",
+    "product_id",
+    "user_session",
+    "price",
+    "brand",
+    "category_code_level1",
+    "category_code_level2",
+    "event_weekday",
+    "activity_count",
+    "is_purchased",
+]
+
+
+def build_features(events: DataFrame) -> DataFrame:
+    """Biến sự kiện đã validate thành feature, mỗi sự kiện một dòng.
+
+    Làm việc thẳng trên DataFrame của Spark: đi vòng qua pandas làm mất schema, và batch có cột
+    toàn NULL (ví dụ mọi sự kiện đều thiếu brand) sẽ lỗi CANNOT_DETERMINE_TYPE.
     """
-    Transform validated events and write to both online and offline stores.
-    """
+    spark_df = events.filter(F.col("valid") == "VALID")
+
+    # Ensure we have a proper event_timestamp column
+    if "event_time" in spark_df.columns:
+        spark_df = spark_df.withColumnRenamed("event_time", "event_timestamp")
+
+    # Convert event_timestamp to timestamp and handle invalid timestamps
+    spark_df = spark_df.withColumn(
+        "event_timestamp",
+        F.when(
+            F.col("event_timestamp").contains("UTC"),
+            F.to_timestamp(
+                F.regexp_replace(F.col("event_timestamp"), " UTC$", ""),
+                "yyyy-MM-dd HH:mm:ss",
+            ),
+        ).otherwise(
+            F.to_timestamp(F.col("event_timestamp"), "yyyy-MM-dd HH:mm:ss")
+        ),
+    )
+
+    # Drop rows with invalid timestamps
+    spark_df = spark_df.filter(F.col("event_timestamp").isNotNull())
+
+    # activity_count: số cặp user/product khác nhau của phiên trong micro-batch.
+    # Đếm cặp chứ không đếm sự kiện để giữ đúng nghĩa của dữ liệu cũ và model đang chạy.
+    window_spec = Window.partitionBy("user_session")
+    spark_df = spark_df.withColumn(
+        "activity_count",
+        F.size(F.collect_set(F.struct("user_id", "product_id")).over(window_spec)),
+    )
+
+    # Fill missing fields with defaults
+    spark_df = spark_df.fillna(
+        {"price": 0.0, "brand": "", "category_code": "", "event_type": ""}
+    )
+
+    # Split category_code into two levels using split and regexp_replace
+    spark_df = spark_df.withColumn(
+        "category_code_level1",
+        F.regexp_replace(
+            F.split(F.col("category_code"), "\\.", 2).getItem(0), "null", ""
+        ),
+    ).withColumn(
+        "category_code_level2",
+        F.regexp_replace(
+            F.split(F.col("category_code"), "\\.", 2).getItem(1), "null", ""
+        ),
+    )
+
+    # Calculate weekday from timestamp
+    spark_df = spark_df.withColumn(
+        "event_weekday", F.dayofweek(F.col("event_timestamp")) - 1
+    )
+
+    # Derived feature: is_purchased
+    spark_df = spark_df.withColumn(
+        "is_purchased",
+        F.when(F.lower(F.col("event_type")) == "purchase", 1).otherwise(0),
+    )
+
+    # Cast columns to correct types
+    spark_df = (
+        spark_df.withColumn("user_id", F.col("user_id").cast("long"))
+        .withColumn("product_id", F.col("product_id").cast("long"))
+        .withColumn("price", F.col("price").cast("double"))
+        .withColumn("event_weekday", F.col("event_weekday").cast("integer"))
+        .withColumn("activity_count", F.col("activity_count").cast("long"))
+        .withColumn("is_purchased", F.col("is_purchased").cast("integer"))
+    )
+
+    # Filter out rows with null or invalid values
+    spark_df = spark_df.filter(
+        # Remove rows with null values in any column
+        F.col("user_id").isNotNull()
+        & F.col("product_id").isNotNull()
+        & F.col("price").isNotNull()
+        & F.col("brand").isNotNull()
+        & F.col("category_code_level1").isNotNull()
+        & F.col("category_code_level2").isNotNull()
+        & F.col("user_session").isNotNull()
+        &
+        # Remove rows with empty strings in text columns
+        (F.trim(F.col("brand")) != "")
+        & (F.trim(F.col("category_code_level1")) != "")
+        & (F.trim(F.col("category_code_level2")) != "")
+        & (F.trim(F.col("user_session")) != "")
+        &
+        # Additional data quality checks
+        (F.col("user_id") > 0)
+        & (F.col("product_id") > 0)
+        & (F.col("price") >= 0)
+        & (F.col("activity_count") > 0)
+        & (F.col("event_weekday").between(0, 6))
+    )
+
+    return spark_df.select(*FEATURE_COLUMNS, *SOURCE_COLUMNS)
+
+
+def process_batch(events: DataFrame, batch_id: int) -> None:
     try:
-        if df.empty:
-            logger.info("Received empty batch, returning empty DataFrame with schema.")
-            return pd.DataFrame(
-                columns=[
-                    "event_timestamp",
-                    "user_id",
-                    "product_id",
-                    "user_session",
-                    "price",
-                    "brand",
-                    "category_code_level1",
-                    "category_code_level2",
-                    "event_weekday",
-                    "activity_count",
-                    "is_purchased",
-                ]
-            )
-
-        # Only keep valid events but don't include valid column in output
-        df = df[df["valid"] == "VALID"].copy()
-        if df.empty:
-            logger.info("No valid records in this batch.")
-            return pd.DataFrame(columns=df.columns)
-
-        # Convert to Spark DataFrame
-        spark_df = spark.createDataFrame(df)
-
-        # Ensure we have a proper event_timestamp column
-        if "event_time" in spark_df.columns:
-            spark_df = spark_df.withColumnRenamed("event_time", "event_timestamp")
-
-        # Convert event_timestamp to timestamp and handle invalid timestamps
-        spark_df = spark_df.withColumn(
-            "event_timestamp",
-            F.when(
-                F.col("event_timestamp").contains("UTC"),
-                F.to_timestamp(
-                    F.regexp_replace(F.col("event_timestamp"), " UTC$", ""),
-                    "yyyy-MM-dd HH:mm:ss",
-                ),
-            ).otherwise(
-                F.to_timestamp(F.col("event_timestamp"), "yyyy-MM-dd HH:mm:ss")
+        df = build_features(events).toPandas()
+        logger.info(f"Batch {batch_id}: {len(df)} feature rows")
+        write_features(
+            df,
+            FEATURE_COLUMNS,
+            write_offline=lambda rows: postgres_writer.write_batch(
+                df=rows, table_name="streaming_features"
+            ),
+            write_online=lambda rows: store.write_to_online_store(
+                "streaming_features", rows
             ),
         )
-
-        # Drop rows with invalid timestamps
-        spark_df = spark_df.filter(F.col("event_timestamp").isNotNull())
-
-        # Window: activity_count by user_session
-        window_spec = Window.partitionBy("user_session")
-        spark_df = spark_df.withColumn("activity_count", F.count("*").over(window_spec))
-
-        # Fill missing fields with defaults
-        spark_df = spark_df.fillna(
-            {"price": 0.0, "brand": "", "category_code": "", "event_type": ""}
-        )
-
-        # Split category_code into two levels using split and regexp_replace
-        spark_df = spark_df.withColumn(
-            "category_code_level1",
-            F.regexp_replace(
-                F.split(F.col("category_code"), "\\.", 2).getItem(0), "null", ""
-            ),
-        ).withColumn(
-            "category_code_level2",
-            F.regexp_replace(
-                F.split(F.col("category_code"), "\\.", 2).getItem(1), "null", ""
-            ),
-        )
-
-        # Calculate weekday from timestamp
-        spark_df = spark_df.withColumn(
-            "event_weekday", F.dayofweek(F.col("event_timestamp")) - 1
-        )
-
-        # Derived feature: is_purchased
-        spark_df = spark_df.withColumn(
-            "is_purchased",
-            F.when(F.lower(F.col("event_type")) == "purchase", 1).otherwise(0),
-        )
-
-        # Cast columns to correct types
-        spark_df = (
-            spark_df.withColumn("user_id", F.col("user_id").cast("long"))
-            .withColumn("product_id", F.col("product_id").cast("long"))
-            .withColumn("price", F.col("price").cast("double"))
-            .withColumn("event_weekday", F.col("event_weekday").cast("integer"))
-            .withColumn("activity_count", F.col("activity_count").cast("long"))
-            .withColumn("is_purchased", F.col("is_purchased").cast("integer"))
-        )
-
-        # Filter out rows with null or invalid values
-        spark_df = spark_df.filter(
-            # Remove rows with null values in any column
-            F.col("user_id").isNotNull()
-            & F.col("product_id").isNotNull()
-            & F.col("price").isNotNull()
-            & F.col("brand").isNotNull()
-            & F.col("category_code_level1").isNotNull()
-            & F.col("category_code_level2").isNotNull()
-            & F.col("user_session").isNotNull()
-            &
-            # Remove rows with empty strings in text columns
-            (F.trim(F.col("brand")) != "")
-            & (F.trim(F.col("category_code_level1")) != "")
-            & (F.trim(F.col("category_code_level2")) != "")
-            & (F.trim(F.col("user_session")) != "")
-            &
-            # Additional data quality checks
-            (F.col("user_id") > 0)
-            & (F.col("product_id") > 0)
-            & (F.col("price") >= 0)
-            & (F.col("activity_count") > 0)
-            & (F.col("event_weekday").between(0, 6))
-        )
-
-        # Select final columns
-        feature_cols = [
-            "event_timestamp",
-            "user_id",
-            "product_id",
-            "user_session",
-            "price",
-            "brand",
-            "category_code_level1",
-            "category_code_level2",
-            "event_weekday",
-            "activity_count",
-            "is_purchased",
-        ]
-        spark_df = spark_df.select(*feature_cols, *SOURCE_COLUMNS)
-
-        # Convert back to pandas
-        df = spark_df.toPandas()
-
-        logger.info(f"Preprocessing produced {len(df)} rows")
-
-        # After all preprocessing is done, write to offline store
-        if not df.empty:
-            postgres_writer.write_batch(
-                df=df,
-                table_name="streaming_features",
-                if_exists="append",
-                chunk_size=10000,
-            )
-            logger.info(f"Wrote {len(df)} rows to offline store")
-
-        return df[feature_cols]
-
     except Exception as e:
-        # Không nuốt lỗi: trả DataFrame rỗng làm Spark commit offset và mất batch.
+        # Không nuốt lỗi: Spark sẽ commit offset và mất batch.
         # Ném lên thì query dừng, pod khởi động lại và đọc tiếp từ vị trí đã ghi (starting_position).
-        logger.exception(f"Error in preprocess_fn: {str(e)}")
+        logger.exception(f"Error processing batch {batch_id}: {str(e)}")
         raise
 
 
 class ValidatedEventsProcessor(SparkKafkaProcessor):
     """
     Custom Kafka processor that reads from validated events,
-    applies 'preprocess_fn', and pushes data to the Feast stream feature view.
+    writes every event to the offline store and the latest row per entity to the online store.
     """
 
     def _ingest_stream_data(self):
@@ -356,6 +335,19 @@ class ValidatedEventsProcessor(SparkKafkaProcessor):
         )
 
         return parsed_df
+
+    def _write_stream_data(self, df, to):
+        # Bản gốc của Feast chỉ giữ sự kiện mới nhất của mỗi cặp user/product trong batch TRƯỚC khi
+        # gọi preprocess_fn, nên offline store thiếu sự kiện. Ở đây chỉ online store mới gộp.
+        query = (
+            df.writeStream.outputMode("update")
+            .option("checkpointLocation", "/tmp/checkpoint/")
+            .trigger(processingTime=self.processing_time)
+            .foreachBatch(process_batch)
+            .start()
+        )
+        query.awaitTermination(timeout=self.query_timeout)
+        return query
 
 
 # SparkProcessorConfig
@@ -462,7 +454,6 @@ if __name__ == "__main__":
             config=ingestion_config,
             fs=store,
             sfv=sfv,  # Stream Feature View
-            preprocess_fn=preprocess_fn,
         )
 
         # Start ingestion in ONLINE push mode

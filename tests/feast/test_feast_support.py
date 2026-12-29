@@ -5,6 +5,8 @@ import types
 import unittest
 from unittest import mock
 
+import pandas as pd
+
 FS = os.path.join(os.path.dirname(__file__), "..", "..", "src", "feature_stores")
 sys.path.insert(0, FS)
 # loguru không có trong môi trường test tối giản
@@ -14,6 +16,7 @@ if "loguru" not in sys.modules:
     )
 
 import render_config as rc  # noqa: E402
+import feature_batch as fb  # noqa: E402
 import feature_tables as ft  # noqa: E402
 
 TEMPLATE = open(os.path.join(FS, "feature_store.template.yaml")).read()
@@ -144,10 +147,49 @@ class OfflineWrite(unittest.TestCase):
             with self.assertRaises(ConnectionError):
                 ow.PostgreSQLOfflineWriter(host="h", port=1).write_batch(df, "t")
 
-    def test_ingest_does_not_swallow_errors(self):
+    def test_ingest_uses_its_own_batch_writer(self):
         with open(os.path.join(FS, "ingest_stream.py")) as f:
-            body = f.read().split("def preprocess_fn", 1)[1].split("\nclass ", 1)[0]
+            source = f.read()
+        body = source.split("def process_batch", 1)[1].split("\nclass ", 1)[0]
         self.assertTrue(body.rstrip().endswith("raise"))
+        # batch_write của Feast bỏ bớt sự kiện trước khi ghi offline
+        self.assertIn("def _write_stream_data", source)
+        self.assertIn(".foreachBatch(process_batch)", source)
+
+
+class FeatureBatch(unittest.TestCase):
+    COLS = ["user_id", "product_id", "event_timestamp", "is_purchased"]
+
+    def frame(self, *rows):
+        return pd.DataFrame(rows, columns=[*self.COLS, "kafka_timestamp_ms", "kafka_offset"])
+
+    def write(self, df, online_error=None):
+        calls = []
+
+        def online(rows):
+            calls.append(("online", rows))
+            if online_error:
+                raise online_error
+
+        fb.write_features(df, self.COLS, lambda rows: calls.append(("offline", rows)), online)
+        return calls
+
+    def test_offline_gets_every_event_and_online_only_the_latest(self):
+        calls = self.write(self.frame((1, 1, "00:01", 1, 10, 5), (1, 1, "00:00", 0, 11, 6), (2, 1, "00:00", 0, 12, 7)))
+        self.assertEqual([c[0] for c in calls], ["offline", "online"])
+        self.assertEqual(len(calls[0][1]), 3)
+        self.assertEqual(sorted(calls[1][1].itertuples(index=False, name=None)), [(1, 1, "00:01", 1), (2, 1, "00:00", 0)])
+
+    def test_same_second_uses_kafka_order(self):
+        latest = fb.latest_per_entity(self.frame((1, 1, "00:00", 1, 10, 6), (1, 1, "00:00", 0, 10, 5)))
+        self.assertEqual(latest["is_purchased"].tolist(), [1])
+
+    def test_empty_batch_writes_nothing(self):
+        self.assertEqual(self.write(self.frame()), [])
+
+    def test_online_error_is_raised_after_offline_write(self):
+        with self.assertRaises(ConnectionError):
+            self.write(self.frame((1, 1, "00:00", 0, 1, 1)), online_error=ConnectionError())
 
 
 if __name__ == "__main__":
