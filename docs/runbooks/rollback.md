@@ -30,6 +30,14 @@ kubectl -n argocd get application feast-student -w
 
 4. **Revert cả mã nguồn gây lỗi.** Nếu chỉ revert tag, lần `images` chạy tiếp theo sẽ khiến `update-image-tags` mở PR đưa bản lỗi trở lại. Đừng merge PR đó.
 
+5. **Riêng `ray` (cluster train):** KubeRay không tạo lại pod khi image hoặc spec đổi. Sau khi sync và khi không có lượt train nào đang chạy, xóa pod head để nhận bản mới:
+
+```bash
+kubectl -n ray delete pod -l ray.io/node-type=head
+```
+
+Giá trị trong ConfigMap `ray-config` thì không cần: lượt train sau tự đọc.
+
 Image cũ vẫn phải còn trong ACR:
 
 ```bash

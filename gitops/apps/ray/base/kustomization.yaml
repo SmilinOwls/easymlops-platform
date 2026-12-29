@@ -6,7 +6,8 @@ configMapGenerator:
   - name: ray-config
     namespace: ray
     literals:
-      # Các biến này được đọc BÊN TRONG tiến trình Ray (include/config/tune_config.py chạy trên worker)
+      # Các biến này được đọc BÊN TRONG tiến trình Ray (include/config/tune_config.py chạy trên worker).
+      # Đổi giá trị ở đây có tác dụng từ lượt train sau (khoảng 1 phút sau khi Argo CD sync), không cần restart.
       - STORAGE_BACKEND=adls
       - ADLS_ACCOUNT=CHANGE_ME_STORAGE
       - MLFLOW_TRACKING_URI=http://mlflow.mlflow.svc:5000
@@ -20,5 +21,3 @@ configMapGenerator:
       - TUNE_MAX_EPOCHS=4
       - TUNE_GRACE_PERIOD=1
       - XGB_MAX_DEPTH=6
-      - PROMOTION_METRIC=train-auc
-      - PROMOTION_MIN_VALUE=0.5

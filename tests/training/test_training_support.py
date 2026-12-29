@@ -132,6 +132,23 @@ class ModelData(unittest.TestCase):
 
 
 class TuneConfig(unittest.TestCase):
+    def test_mounted_config_wins_over_stale_env(self):
+        """Pod Ray giữ biến môi trường từ lúc khởi động; ConfigMap mới chỉ thấy được qua file."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            data = os.path.join(d, "..data")   # đúng cấu trúc symlink của Kubernetes
+            os.mkdir(data)
+            with open(os.path.join(data, "TRAIN_NUM_BOOST_ROUND"), "w") as f:
+                f.write("100\n")
+            os.symlink(os.path.join("..data", "TRAIN_NUM_BOOST_ROUND"), os.path.join(d, "TRAIN_NUM_BOOST_ROUND"))
+            c = load_tune_config({"RAY_CONFIG_DIR": d, "TRAIN_NUM_BOOST_ROUND": "5", "TUNE_NUM_TRIALS": "3"})
+        self.assertEqual(c.TRAINING_CONFIG["num_boost_round"], 100)
+        self.assertEqual(c.TUNE_CONFIG["num_trials"], 3)   # không có file thì dùng biến môi trường
+
+    def test_missing_config_directory_keeps_env(self):
+        c = load_tune_config({"RAY_CONFIG_DIR": "/khong/co", "TRAIN_NUM_BOOST_ROUND": "5"})
+        self.assertEqual(c.TRAINING_CONFIG["num_boost_round"], 5)
+
     def test_pip_enabled_by_default_and_disabled_by_env(self):
         self.assertIn("pip", load_tune_config().RAY_TASK_CONFIG["runtime_env"])
         env = load_tune_config({"RAY_RUNTIME_PIP": "false"}).RAY_TASK_CONFIG["runtime_env"]

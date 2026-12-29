@@ -12,6 +12,23 @@ FOLDER_PATH = Path(__file__).parent.parent / "ray_scripts"
 DAGS_PATH = Path(__file__).parent.parent
 
 
+# ConfigMap ray-config được gắn thành thư mục trong pod Ray. Biến môi trường chỉ đọc một lần lúc pod khởi động
+# nên đổi GitOps không có tác dụng tới khi restart; file thì Kubernetes tự cập nhật và mỗi job đọc lại.
+RAY_CONFIG_DIR = Path(os.getenv("RAY_CONFIG_DIR", "/etc/ray-config"))
+
+
+def _load_mounted_config(directory: Path) -> None:
+    """Mỗi file là một biến. Không có thư mục (Airflow, chạy cục bộ) thì giữ nguyên biến môi trường."""
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        if not path.name.startswith("."):  # ..data là symlink nội bộ của Kubernetes
+            os.environ[path.name] = path.read_text().strip()
+
+
+_load_mounted_config(RAY_CONFIG_DIR)
+
+
 def _int(name: str, default: int) -> int:
     return int(os.getenv(name, default))
 

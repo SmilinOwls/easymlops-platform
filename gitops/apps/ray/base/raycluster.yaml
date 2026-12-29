@@ -1,5 +1,7 @@
 # KubeRay RayCluster dùng cho tune + train (Airflow gửi job qua Ray Jobs API, dashboard :8265).
 # Image đã cài sẵn thư viện nên DAG đặt RAY_RUNTIME_PIP=false (không pip install mỗi lần chạy).
+# KubeRay 1.3 KHÔNG tạo lại pod khi đổi image hoặc spec ở đây: sau khi sync phải xoá pod head (docs/runbooks/rollback.md).
+# Riêng giá trị trong ray-config được gắn thành file nên lượt train sau tự dùng, không cần restart.
 # Service của head do KubeRay tạo: ray-head-svc.ray.svc (8265 dashboard, 10001 client, 6379 GCS).
 apiVersion: ray.io/v1
 kind: RayCluster
@@ -31,8 +33,10 @@ spec:
               limits: { memory: 4Gi }
             volumeMounts:
               - { name: dshm, mountPath: /dev/shm }
+              - { name: config, mountPath: /etc/ray-config, readOnly: true }
         volumes:
           - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+          - { name: config, configMap: { name: ray-config } }
   workerGroupSpecs:
     - groupName: workers
       replicas: 1
@@ -57,5 +61,7 @@ spec:
                 limits: { memory: 6Gi }
               volumeMounts:
                 - { name: dshm, mountPath: /dev/shm }
+                - { name: config, mountPath: /etc/ray-config, readOnly: true }
           volumes:
             - { name: dshm, emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+            - { name: config, configMap: { name: ray-config } }
