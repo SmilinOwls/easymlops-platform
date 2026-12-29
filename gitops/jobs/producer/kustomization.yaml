@@ -16,4 +16,4 @@ configMapGenerator:
 images:
   - name: producer-image
     newName: easymlopsstudent8v9tw.azurecr.io/easymlops/producer
-    newTag: 27b0f1c2bca9f76e7b4f5481a36a1b08af162440
+    newTag: 6b010c5e92bf9fbe8ab8dbeeaf29c3dd58f13cad
