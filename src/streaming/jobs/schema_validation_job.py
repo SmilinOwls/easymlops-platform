@@ -13,6 +13,7 @@ from pyflink.datastream import StreamExecutionEnvironment
 from ..connectors.sinks.adls_sink import attach_adls_sink
 from ..connectors.sinks.kafka_sink import build_sink
 from ..connectors.sources.kafka_source import build_source
+from ..event_contract import contract_error
 from ..jobs.base import FlinkJob
 from ..utils.jars import add_kafka_jars, default_jars_path
 from ..utils.metrics import RequestCounter, logger
@@ -200,6 +201,21 @@ def validate_schema(record: str) -> str:
                 processing_time = (time.time() - start_time) * 1000
                 request_counter.add_processing_time(processing_time)
                 return json.dumps(record_dict)
+
+        # Schema ở trên do chính message khai, nên phải kiểm tra thêm hợp đồng phía Flink sở hữu
+        error_msg = contract_error(payload)
+        if error_msg:
+            record_dict.update(
+                {
+                    "valid": "INVALID",
+                    "error_message": error_msg,
+                    "error_type": "CONTRACT_VIOLATION",
+                }
+            )
+            request_counter.increment_failure()
+            processing_time = (time.time() - start_time) * 1000
+            request_counter.add_processing_time(processing_time)
+            return json.dumps(record_dict)
 
         # All validations passed
         record_dict.update(

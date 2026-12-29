@@ -131,6 +131,19 @@ spec:
             summary: "Tỷ lệ lỗi API {{ $labels.application }} là {{ $value | humanizePercentage }}"
             description: "Ngưỡng 5% trong 10 phút. Bao gồm cả lỗi 4xx do client gửi sai dữ liệu."
             runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servinghigherrorrate"
+        - alert: ServingFeaturesMissing
+          # API vẫn trả 200 khi thiếu feature. User/product mới thiếu là bình thường, nên ngưỡng đặt cao.
+          expr: |
+            sum(increase(ray_serving_predictions_total{features="missing"}[10m]))
+              / sum(increase(ray_serving_predictions_total[10m])) > 0.5
+              and
+            sum(increase(ray_serving_predictions_total[10m])) >= 20
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $value | humanizePercentage }} dự đoán thiếu feature"
+            description: "API vẫn trả 200 nhưng model dùng giá trị mặc định. Thường do Redis vừa restart: kubectl -n feast rollout restart deploy/feast-ingest"
+            runbook_url: "https://github.com/SmilinOwls/easymlops-platform/blob/main/docs/runbooks/alerts.md#servingfeaturesmissing"
         - alert: ServingHighLatency
           # Ngưỡng khởi đầu, chưa dựa trên load test. Điều chỉnh khi có số đo thật.
           expr: |

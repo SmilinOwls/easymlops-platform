@@ -3,6 +3,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 FS = os.path.join(os.path.dirname(__file__), "..", "..", "src", "feature_stores")
 sys.path.insert(0, FS)
@@ -75,18 +76,78 @@ class Tables(unittest.TestCase):
             self.calls.append(kw)
             return self.result
 
+    def setUp(self):
+        # sqlalchemy không có trong môi trường test tối giản
+        self.statements = []
+        patcher = mock.patch.dict(sys.modules, {"sqlalchemy": types.SimpleNamespace(text=str)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def writer(self, result=True):
+        w = self.W(result)
+        w.db_schema, w.engine = "fs", self.engine()
+        return w
+
+    def engine(self, *answers):
+        conn = mock.MagicMock()
+        conn.execute.side_effect = lambda s: (
+            self.statements.append(s), mock.Mock(scalar=lambda: answers[len(self.statements) - 1] if answers else None)
+        )[1]
+        engine = mock.MagicMock()
+        engine.begin.return_value.__enter__.return_value = conn
+        engine.connect.return_value.__enter__.return_value = conn
+        return engine
+
     def test_columns_consistent(self):
         self.assertEqual(len(ft.FEATURE_NAMES), len(ft.FEATURE_TYPES))
         self.assertEqual(len(ft.ENTITY_NAMES), len(ft.ENTITY_TYPES))
 
     def test_ensure_calls_writer(self):
-        w = self.W()
+        w = self.writer()
         ft.ensure_feature_tables(w)
         self.assertEqual(w.calls[0]["table_name"], "streaming_features")
 
     def test_writer_returning_false_is_error(self):
         with self.assertRaises(RuntimeError):
-            ft.ensure_feature_tables(self.W(result=False))
+            ft.ensure_feature_tables(self.writer(result=False))
+        self.assertEqual(self.statements, [])
+
+    def test_source_columns_make_writes_idempotent(self):
+        ft.ensure_feature_tables(self.writer())
+        alter, index = self.statements
+        self.assertEqual(alter.count("ADD COLUMN IF NOT EXISTS"), 3)
+        self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS", index)
+        self.assertIn("(kafka_partition, kafka_offset, kafka_timestamp_ms)", index)
+
+    def test_starting_position(self):
+        self.assertEqual(ft.starting_position(self.engine(123), "fs")["startingTimestamp"], "123")
+        self.statements.clear()
+        self.assertEqual(ft.starting_position(self.engine(None, False), "fs"), {"startingOffsets": "earliest"})
+        self.statements.clear()
+        self.assertEqual(ft.starting_position(self.engine(None, True), "fs"), {"startingOffsets": "latest"})
+
+
+class OfflineWrite(unittest.TestCase):
+    def test_write_failure_is_raised(self):
+        sa = types.ModuleType("sqlalchemy")
+        sa.create_engine, sa.text = mock.MagicMock(), str
+        orm = types.SimpleNamespace(sessionmaker=mock.MagicMock())
+        pg = types.SimpleNamespace(insert=mock.MagicMock())
+        mods = {"sqlalchemy": sa, "sqlalchemy.orm": orm, "sqlalchemy.dialects": types.ModuleType("d"),
+                "sqlalchemy.dialects.postgresql": pg}
+        with mock.patch.dict(sys.modules, mods):
+            sys.modules.pop("offline_write_batch", None)
+            import offline_write_batch as ow
+            self.addCleanup(sys.modules.pop, "offline_write_batch", None)
+            df = mock.MagicMock()
+            df.to_sql.side_effect = ConnectionError("PostgreSQL down")
+            with self.assertRaises(ConnectionError):
+                ow.PostgreSQLOfflineWriter(host="h", port=1).write_batch(df, "t")
+
+    def test_ingest_does_not_swallow_errors(self):
+        with open(os.path.join(FS, "ingest_stream.py")) as f:
+            body = f.read().split("def preprocess_fn", 1)[1].split("\nclass ", 1)[0]
+        self.assertTrue(body.rstrip().endswith("raise"))
 
 
 if __name__ == "__main__":

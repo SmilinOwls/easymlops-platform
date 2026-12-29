@@ -12,6 +12,7 @@ from serving_config import load_settings
 from telemetry import setup_telemetry
 
 from ray import serve
+from ray.serve import metrics as serve_metrics
 
 app = FastAPI()
 
@@ -41,6 +42,14 @@ class APIIngress:
             "category_code_level2",
             "activity_count",
         ]
+
+        # Prometheus: ray_serving_predictions_total. API vẫn trả lời khi thiếu feature (user/product mới),
+        # nên tỷ lệ thiếu là dấu hiệu duy nhất cho thấy online store trống.
+        self._predictions = serve_metrics.Counter(
+            "serving_predictions",
+            description="Predictions by feature completeness",  # Ray chỉ nhận ASCII
+            tag_keys=("features",),
+        )
 
         # Initialize telemetry
         self._setup_telemetry()
@@ -117,8 +126,20 @@ class APIIngress:
                     for feature in features
                 ]
 
+                complete = [
+                    all(feature.get(key) is not None for key in self._FEATURE_COLUMNS)
+                    for feature in features
+                ]
+
                 # Get predictions with propagated context
                 result = await self._prediction_service.remote(features)
+                if not result["success"]:
+                    # Chi tiết nằm trong log của PredictionService
+                    raise HTTPException(status_code=500, detail="Prediction failed")
+
+                result["features_complete"] = complete
+                for ok in complete:
+                    self._predictions.inc(tags={"features": "complete" if ok else "missing"})
 
                 # Load to json
                 result_json = json.dumps(result)

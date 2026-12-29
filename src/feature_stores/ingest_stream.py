@@ -15,7 +15,7 @@ from feast.infra.contrib.spark_kafka_processor import (
     SparkProcessorConfig,
 )
 from loguru import logger
-from feature_tables import ensure_feature_tables
+from feature_tables import SOURCE_COLUMNS, ensure_feature_tables, starting_position
 from offline_write_batch import PostgreSQLOfflineWriter
 from pyspark.sql import SparkSession, Window
 from pyspark.sql.types import (
@@ -40,6 +40,8 @@ logger.add(os.path.join(LOG_DIR, "ingest_stream.log"), level="DEBUG")
 # Kafka environment variables
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
 KAFKA_INPUT_TOPIC = os.getenv("KAFKA_INPUT_TOPIC", "tracking.user_behavior.validated")
+# Giới hạn mỗi micro-batch: khi đọc bù sau sự cố, batch quá lớn làm pod OOM
+KAFKA_MAX_OFFSETS_PER_TRIGGER = os.getenv("KAFKA_MAX_OFFSETS_PER_TRIGGER", "5000")
 
 # PostgreSQL environment variables
 POSTGRES_HOST = os.getenv("POSTGRES_HOST", "localhost")
@@ -121,7 +123,6 @@ spark = (
     .config("spark.streaming.backpressure.enabled", True)
     .config("spark.kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS)
     .config("spark.kafka.subscribe", KAFKA_INPUT_TOPIC)
-    .config("spark.kafka.startingOffsets", "latest")
     .config("spark.kafka.failOnDataLoss", "false")
     .getOrCreate()
 )
@@ -285,7 +286,7 @@ def preprocess_fn(df: pd.DataFrame) -> pd.DataFrame:
             "activity_count",
             "is_purchased",
         ]
-        spark_df = spark_df.select(feature_cols)
+        spark_df = spark_df.select(*feature_cols, *SOURCE_COLUMNS)
 
         # Convert back to pandas
         df = spark_df.toPandas()
@@ -302,11 +303,13 @@ def preprocess_fn(df: pd.DataFrame) -> pd.DataFrame:
             )
             logger.info(f"Wrote {len(df)} rows to offline store")
 
-        return df
+        return df[feature_cols]
 
     except Exception as e:
+        # Không nuốt lỗi: trả DataFrame rỗng làm Spark commit offset và mất batch.
+        # Ném lên thì query dừng, pod khởi động lại và đọc tiếp từ vị trí đã ghi (starting_position).
         logger.exception(f"Error in preprocess_fn: {str(e)}")
-        return pd.DataFrame(columns=df.columns)
+        raise
 
 
 class ValidatedEventsProcessor(SparkKafkaProcessor):
@@ -319,19 +322,26 @@ class ValidatedEventsProcessor(SparkKafkaProcessor):
         from pyspark.sql.functions import col, from_json
 
         logger.debug("Starting stream ingestion from validated events topic...")
+        position = starting_position(postgres_writer.engine, POSTGRES_SCHEMA)
+        logger.info(f"Kafka starting position: {position}")
         stream_df = (
             self.spark.readStream.format("kafka")
             .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS)
             .option("subscribe", KAFKA_INPUT_TOPIC)
-            .option("startingOffsets", "latest")
+            .options(**position)
+            .option("maxOffsetsPerTrigger", KAFKA_MAX_OFFSETS_PER_TRIGGER)
             .option("failOnDataLoss", "false")
             .load()
         )
 
         # Parse JSON
         parsed_df = stream_df.select(
-            from_json(col("value").cast("string"), EVENT_SCHEMA).alias("data")
+            from_json(col("value").cast("string"), EVENT_SCHEMA).alias("data"),
+            col("partition").alias("kafka_partition"),
+            col("offset").alias("kafka_offset"),
+            F.expr("unix_millis(timestamp)").alias("kafka_timestamp_ms"),
         ).select(
+            *SOURCE_COLUMNS,
             F.col("data.payload.event_time").alias("event_timestamp"),
             F.col("data.payload.event_type"),
             F.col("data.payload.product_id"),
