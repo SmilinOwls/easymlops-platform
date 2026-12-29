@@ -1,7 +1,7 @@
 images:
   airflow:
     repository: easymlopsstudent8v9tw.azurecr.io/easymlops/airflow
-    tag: 27b0f1c2bca9f76e7b4f5481a36a1b08af162440
+    tag: 1846a85aa130aec5ca4ee891494258d35852ae88
 
 # Cụm student gồm 2 node B2ms (mỗi node 8GiB); Airflow được ghim vào node apps.
 # Requests giữ thấp để scheduler không giữ trước RAM/CPU chưa dùng; limits vẫn bảo vệ node.
