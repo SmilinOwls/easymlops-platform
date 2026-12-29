@@ -14,7 +14,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=app:app . .
 # Cấu hình thật được render lúc chạy (secret nằm ở Key Vault), không đóng gói vào image
-RUN rm -f feature_store.yaml feature_store.docker.yaml
+RUN rm -f feature_store.yaml
 
 USER app
 # Làm nóng cache Ivy: tránh tải Maven mỗi lần pod ingest khởi động

@@ -9,7 +9,7 @@ S3_DEFAULT_BASE_PREFIX = "topics/tracking.user_behavior.validated/"
 
 @dataclass
 class DataPipelineConfig:
-    backend: str  # "adls" (AKS) | "s3" (MinIO khi chạy docker compose)
+    backend: str  # "adls" (AKS) | "s3" (MinIO, chạy cục bộ)
     container_name: str  # container ADLS hoặc bucket S3
     base_prefix: str  # S3: "topics/<topic>/", ADLS: ""
     account_url: str  # chỉ ADLS: https://<account>.dfs.core.windows.net

@@ -65,7 +65,7 @@ MINIO_CONFIG = {
 
 def get_filesystem():
     """Filesystem cho Ray Train/Tune (checkpoint). STORAGE_BACKEND=adls dùng Workload Identity qua adlfs;
-    mặc định s3 (MinIO, chạy docker compose). Đường dẫn dạng "<container>/<prefix>" như `model_path`."""
+    mặc định s3 (MinIO, chạy cục bộ). Đường dẫn dạng "<container>/<prefix>" như `model_path`."""
     if os.getenv("STORAGE_BACKEND", "s3").lower() == "adls":
         import logging
 
