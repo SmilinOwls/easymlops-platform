@@ -13,7 +13,7 @@ patches:
 
   - target: { kind: FlinkDeployment, name: schema-validation }
     patch: |-
-      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:b667ccdea3a8c277016729af98552876fe94d696" }
+      - { op: replace, path: /spec/image, value: "easymlopsstudent8v9tw.azurecr.io/easymlops/flink-jobs:8c0466e319bad3f857c4ff811708703e9a5c78d8" }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.type }
       - { op: remove, path: /spec/flinkConfiguration/high-availability.storageDir }
       - { op: remove, path: /spec/flinkConfiguration/state.checkpoints.dir }
